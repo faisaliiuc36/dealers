@@ -1,0 +1,1772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#131b30">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="DealerApp">
+  <title>Dealer Distribution</title>
+
+  <!-- Compiled Tailwind (source: build/input.css). Libraries and fonts are bundled, so no CDN is needed. -->
+  <link rel="stylesheet" href="vendor/select2.min.css">
+  <link rel="stylesheet" href="vendor/flatpickr.min.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/dashboard-polish.css">
+  <link rel="stylesheet" href="css/hr.css">
+
+  <!-- Order matters: libraries, then our scripts, then Alpine last -->
+  <script defer src="vendor/jquery.min.js"></script>
+  <script defer src="vendor/select2.min.js"></script>
+  <script defer src="vendor/flatpickr.min.js"></script>
+  <script defer src="vendor/flatpickr-bn.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/i18n.js"></script>
+  <script defer src="js/pwa.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+
+<body class="min-h-screen">
+<noscript><p style="padding:1rem">JavaScript is required. / জাভাস্ক্রিপ্ট চালু করুন।</p></noscript>
+
+<div x-data="dealerApp" x-cloak @keydown.escape.window.capture="onEscape()">
+
+  <template x-if="fatal">
+    <p class="card m-6 text-rose-700" x-text="t('e_' + fatal)"></p>
+  </template>
+
+  <!-- Offline notice -->
+  <p x-show="!online" class="fixed inset-x-0 top-0 z-[70] bg-amber-400 px-4 py-1.5 text-center text-sm font-semibold text-amber-950" x-text="t('offline')"></p>
+
+  <!-- =============== LOGIN + QUICK LOGIN  (LIVEWIRE: Auth\Login) =============== -->
+  <template x-if="ready && !fatal && !user">
+    <main class="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+
+      <!-- ===== Brand / product preview panel ===== -->
+      <aside class="login-bg relative hidden overflow-hidden px-12 py-10 text-white lg:flex lg:flex-col xl:px-16">
+        <div class="dot-grid absolute inset-0 opacity-50"></div>
+        <div class="pointer-events-none absolute -right-24 top-1/3 h-80 w-80 rounded-full bg-brand-400/20 blur-3xl"></div>
+
+        <div class="relative flex items-center gap-3">
+          <span class="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand-300 to-brand-600 text-white shadow-glow"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('box')"/></svg></span>
+          <div class="leading-tight">
+            <p class="text-[17px] font-extrabold tracking-tight" x-text="t('app_name')"></p>
+            <p class="text-[13px] text-brand-200" x-text="t('app_tagline')"></p>
+          </div>
+        </div>
+
+        <div class="relative my-auto py-10">
+          <h2 class="max-w-xl text-[38px] font-extrabold leading-[1.12] tracking-tight xl:text-[44px]" x-text="t('brand_line')"></h2>
+
+          <!-- illustrative product preview -->
+          <div class="relative mt-10 max-w-[520px]" aria-hidden="true">
+            <div class="rounded-3xl bg-white/[.08] p-5 shadow-lift ring-1 ring-white/15 backdrop-blur-md">
+              <div class="flex items-start justify-between">
+                <div>
+                  <p class="text-xs font-semibold text-ink-200" x-text="t('sales_trend')"></p>
+                  <p class="mt-1 text-[28px] font-extrabold tracking-tight">৳72,970</p>
+                </div>
+                <span class="rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-bold text-emerald-300">+18%</span>
+              </div>
+              <div class="mt-4 flex h-24 items-end gap-2.5">
+                <template x-for="h in [22, 38, 30, 55, 42, 68, 92]" :key="h">
+                  <div class="flex-1 rounded-t-lg" :class="h === 92 ? 'bg-gradient-to-t from-brand-500 to-brand-300' : 'bg-white/20'" :style="'height:' + h + '%'"></div>
+                </template>
+              </div>
+            </div>
+            <div class="absolute -right-6 -top-5 flex items-center gap-3 rounded-2xl bg-white p-3 pr-4 text-ink-900 shadow-lift">
+              <span class="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><svg class="ic" viewBox="0 0 24 24"><path :d="icon('checkc')"/></svg></span>
+              <div class="leading-tight"><p class="text-[11px] font-semibold text-ink-500" x-text="t('st_delivered')"></p><p class="text-sm font-extrabold">KT-1004</p></div>
+            </div>
+            <div class="absolute -bottom-6 -left-5 flex items-center gap-3 rounded-2xl bg-white p-3 pr-4 text-ink-900 shadow-lift">
+              <span class="grid h-10 w-10 place-items-center rounded-xl bg-violet-50 text-violet-600"><svg class="ic" viewBox="0 0 24 24"><path :d="icon('truck')"/></svg></span>
+              <div class="leading-tight"><p class="text-[11px] font-semibold text-ink-500" x-text="t('st_out_for_delivery')"></p><p class="text-sm font-extrabold">2</p></div>
+            </div>
+          </div>
+        </div>
+
+        <ul class="relative flex flex-wrap gap-2.5">
+          <template x-for="k in ['feat_1', 'feat_2', 'feat_3']" :key="k">
+            <li class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-2 text-[13px] font-semibold text-ink-100 ring-1 ring-white/15">
+              <svg class="ic h-4 w-4 text-brand-300" style="stroke-width:2.4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('check')"/></svg><span x-text="t(k)"></span>
+            </li>
+          </template>
+        </ul>
+      </aside>
+
+      <!-- ===== Sign-in ===== -->
+      <section class="relative flex items-center justify-center px-5 py-16 sm:px-10 lg:py-8">
+        <div class="absolute right-4 top-4 flex rounded-full bg-white p-1 text-sm font-bold shadow-card ring-1 ring-ink-100 sm:right-8 sm:top-6" role="group" aria-label="Language / ভাষা">
+          <button type="button" data-test="lang-en" class="rounded-full px-3 py-1 transition" :class="lang === 'en' ? 'bg-ink-900 text-white' : 'text-ink-500'" :aria-pressed="lang === 'en'" @click="setLang('en')">EN</button>
+          <button type="button" data-test="lang-bn" class="rounded-full px-3 py-1 transition" :class="lang === 'bn' ? 'bg-ink-900 text-white' : 'text-ink-500'" :aria-pressed="lang === 'bn'" @click="setLang('bn')">বাংলা</button>
+        </div>
+
+        <div class="w-full max-w-[440px] animate-rise">
+          <div class="mb-6 flex items-center gap-3 lg:hidden">
+            <span class="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-glow"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('box')"/></svg></span>
+            <div class="leading-tight"><p class="text-lg font-extrabold text-ink-900" x-text="t('app_name')"></p><p class="text-sm text-ink-500" x-text="t('app_tagline')"></p></div>
+          </div>
+
+          <h1 class="text-[30px] font-extrabold tracking-tight text-ink-900" x-text="t('welcome_back')"></h1>
+          <p class="sub mt-1" x-text="t('login_sub')"></p>
+
+          <form @submit.prevent="login()" class="mt-6 space-y-4" novalidate>
+            <div>
+              <label class="label" for="login-phone" x-text="t('login_phone')"></label>
+              <div class="relative">
+                <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('phone')"/></svg>
+                <input id="login-phone" class="input input-icon !min-h-[48px]" type="tel" inputmode="tel" autocomplete="username" placeholder="01XXXXXXXXX" x-model="loginForm.phone">
+              </div>
+            </div>
+            <div>
+              <label class="label" for="login-pass" x-text="t('password')"></label>
+              <div class="relative">
+                <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('lock')"/></svg>
+                <input id="login-pass" class="input input-icon !min-h-[48px]" type="password" autocomplete="current-password" x-model="loginForm.password">
+              </div>
+            </div>
+            <p class="rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-700" role="alert" x-show="loginError" x-text="loginError && t(loginError)"></p>
+            <button class="btn-primary w-full !min-h-[50px] text-[15px]" type="submit" x-text="t('login_btn')"></button>
+          </form>
+
+          <!-- demo access -->
+          <div class="mt-7 flex items-center gap-3 text-xs font-bold uppercase tracking-wider text-ink-400">
+            <span class="h-px flex-1 bg-ink-200"></span><span class="inline-flex items-center gap-1.5"><svg class="ic h-4 w-4 text-brand-600" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('bolt')"/></svg><span x-text="t('quick_login')"></span></span><span class="h-px flex-1 bg-ink-200"></span>
+          </div>
+
+          <div class="mt-4 rounded-2xl border border-ink-100 bg-white p-3 shadow-card">
+            <div class="flex gap-1 overflow-x-auto rounded-xl bg-ink-100 p-1" role="tablist">
+              <template x-for="g in accountGroups()" :key="g.id">
+                <button type="button" role="tab" :aria-selected="activeGroup().id === g.id" class="min-h-[36px] flex-1 whitespace-nowrap rounded-lg px-3 text-[13px] font-bold transition" :class="activeGroup().id === g.id ? 'bg-white text-brand-800 shadow-sm' : 'text-ink-500 hover:text-ink-800'" @click="demoTab = g.id" x-text="g.company ? cname(g.company) : t('platform')"></button>
+              </template>
+            </div>
+            <div class="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+              <template x-for="a in activeGroup().users" :key="a.id">
+                <button type="button" :data-test="'quick-' + a.id" class="flex items-center gap-3 rounded-xl border border-ink-100 p-2.5 text-left transition hover:border-brand-300 hover:bg-brand-50/40 disabled:cursor-not-allowed disabled:opacity-40" :disabled="!!a.blocked" @click="quickLogin(a.id)">
+                  <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xs font-extrabold" :class="roleTone(a.role)" x-text="initials(pname(a))"></span>
+                  <span class="min-w-0"><span class="block truncate text-[13px] font-bold text-ink-900" x-text="t('role_' + a.role)"></span><span class="block truncate text-xs text-ink-500" x-text="pname(a)"></span></span>
+                </button>
+              </template>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-[13px] text-ink-500" x-text="t('demo_password', { p: demoPassword })"></p>
+            <button type="button" class="text-[13px] font-semibold text-ink-400 underline-offset-2 hover:text-ink-700 hover:underline" @click="resetDemo()" x-text="t('reset_demo')"></button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </template>
+
+  <!-- =============== APP SHELL  (BLADE: layouts/app) =============== -->
+  <template x-if="user">
+    <div class="min-h-screen lg:pl-[272px]">
+
+      <!-- ---------- Sidebar (desktop) ---------- -->
+      <aside class="fixed inset-y-0 left-0 z-40 hidden w-[272px] flex-col bg-gradient-to-b from-ink-950 via-ink-900 to-ink-950 p-4 lg:flex">
+        <div class="mb-6 flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+          <template x-if="company && company.logo"><img :src="company.logo" alt="" class="h-11 w-11 shrink-0 rounded-xl bg-white object-contain p-1"></template>
+          <template x-if="!(company && company.logo)"><span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-glow"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('box')"/></svg></span></template>
+          <div class="min-w-0 leading-tight">
+            <p class="truncate text-[15px] font-extrabold text-white" x-text="company ? cname(company) : t('app_name')"></p>
+            <p class="truncate text-xs text-ink-300" x-text="company ? company.code : t('app_tagline')"></p>
+          </div>
+        </div>
+
+        <nav class="-mr-1 flex-1 space-y-1 overflow-y-auto pr-1" aria-label="Main">
+          <template x-for="item in navItems()" :key="item.id">
+            <button type="button" :data-test="'side-' + item.id" class="nav-item" :class="page === item.id && 'active'" :aria-current="page === item.id ? 'page' : false" @click="go(item.id)">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(item.icon)"/></svg>
+              <span x-text="t('nav_' + item.id)"></span>
+            </button>
+          </template>
+        </nav>
+
+        <div class="mt-4 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+          <div class="flex items-center gap-3">
+            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-extrabold" :class="roleTone(user.role)" x-text="initials(pname(user))"></span>
+            <div class="min-w-0 flex-1 leading-tight">
+              <p class="truncate text-sm font-bold text-white" x-text="pname(user)"></p>
+              <p class="truncate text-xs text-ink-300" x-text="t('role_' + user.role)"></p>
+            </div>
+            <button type="button" class="icon-btn !h-9 !w-9 !text-ink-300 hover:!bg-white/10 hover:!text-white" :title="t('logout')" :aria-label="t('logout')" @click="logout()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('logout')"/></svg></button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ---------- Top bar ---------- -->
+      <header class="sticky top-0 z-30 border-b border-ink-100 bg-white/85 backdrop-blur-xl">
+        <div class="flex h-16 items-center gap-3 px-4 lg:px-8">
+          <!-- phones: brand -->
+          <div class="flex min-w-0 flex-1 items-center gap-2.5 lg:hidden">
+            <template x-if="company && company.logo"><img :src="company.logo" alt="" class="h-9 w-9 shrink-0 rounded-xl border border-ink-100 bg-white object-contain p-0.5"></template>
+            <template x-if="!(company && company.logo)"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-700 text-white"><svg class="ic h-5 w-5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('box')"/></svg></span></template>
+            <div class="min-w-0 leading-tight">
+              <p class="truncate text-sm font-extrabold text-ink-900" x-text="company ? cname(company) : t('app_name')"></p>
+              <p class="truncate text-[11px] text-ink-500" x-text="pname(user) + ' · ' + t('role_' + user.role)"></p>
+            </div>
+          </div>
+          <!-- desktop: page title -->
+          <div class="hidden min-w-0 flex-1 lg:block">
+            <p class="truncate text-[15px] font-bold text-ink-900" x-text="pageTitle()"></p>
+          </div>
+
+          <span class="hidden items-center gap-2 rounded-xl bg-ink-50 px-3 py-2 text-[13px] font-semibold text-ink-600 ring-1 ring-ink-100 md:inline-flex">
+            <svg class="ic h-4 w-4 text-brand-600" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg><span x-text="todayLabel()"></span>
+          </span>
+
+          <div class="flex shrink-0 rounded-full bg-ink-100 p-1 text-[13px] font-bold" role="group" aria-label="Language / ভাষা">
+            <button type="button" data-test="lang-en" class="rounded-full px-2.5 py-1 transition" :class="lang === 'en' ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500'" :aria-pressed="lang === 'en'" @click="setLang('en')">EN</button>
+            <button type="button" data-test="lang-bn" class="rounded-full px-2.5 py-1 transition" :class="lang === 'bn' ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500'" :aria-pressed="lang === 'bn'" @click="setLang('bn')">বাংলা</button>
+          </div>
+
+          <button type="button" data-test="switch-role" class="btn-ghost !min-h-[40px] shrink-0 !px-3" @click="switcherOpen = true" :aria-label="t('switch_role')">
+            <svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('swap')"/></svg>
+            <span class="hidden md:inline" x-text="t('switch_role')"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Install banner (PWA) -->
+      <div x-show="install.show" class="border-b border-brand-100 bg-brand-50 px-4 py-3">
+        <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
+          <div class="min-w-0 basis-full sm:flex-1 sm:basis-0">
+            <p class="font-bold text-brand-900" x-text="t('install_title')"></p>
+            <p class="text-sm text-brand-800" x-text="install.ios ? t('install_ios') : (install.help && !install.canPrompt ? t('install_manual') : t('install_body'))"></p>
+          </div>
+          <button type="button" class="btn-ghost" @click="dismissInstall()" x-text="t('not_now')"></button>
+          <button type="button" class="btn-primary" x-show="!install.ios" @click="installApp()" x-text="t('install_btn')"></button>
+        </div>
+      </div>
+
+      <!-- Bottom tab bar on phones: 4 tabs + "More" -->
+      <div class="more-wrap" x-show="moreMenu" x-cloak @keydown.escape.window="moreMenu=false">
+        <div class="more-back" @click="moreMenu=false"></div>
+        <div class="more-sheet" role="menu">
+          <div class="more-grip"></div>
+          <div class="more-grid">
+            <template x-for="item in moreItems()" :key="item.id">
+              <button type="button" role="menuitem" :data-test="'more-' + item.id" class="more-item" :class="page === item.id && 'on'" @click="go(item.id)">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(item.icon)"/></svg>
+                <span x-text="t('nav_' + item.id)"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
+      <nav style="z-index:60" class="fixed inset-x-0 bottom-0 flex border-t border-ink-100 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-12px_rgba(16,24,40,.18)] backdrop-blur-xl lg:hidden" aria-label="Main">
+        <template x-for="item in bottomItems()" :key="item.id">
+          <button type="button" :data-test="'tab-' + item.id" class="flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 pb-2 pt-2.5 text-[11px] font-bold transition" :class="page === item.id && !moreMenu ? 'text-brand-700' : 'text-ink-400'" :aria-current="page === item.id ? 'page' : false" @click="moreMenu=false; go(item.id)">
+            <span class="grid h-7 w-12 place-items-center rounded-full transition" :class="page === item.id && !moreMenu && 'bg-brand-50'"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(item.icon)"/></svg></span>
+            <span class="w-full truncate text-center" x-text="t('nav_' + item.id)"></span>
+          </button>
+        </template>
+        <button type="button" data-test="tab-more" x-show="moreItems().length" class="flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 pb-2 pt-2.5 text-[11px] font-bold transition" :class="moreMenu || moreActive() ? 'text-brand-700' : 'text-ink-400'" :aria-expanded="moreMenu" @click="moreMenu=!moreMenu">
+          <span class="grid h-7 w-12 place-items-center rounded-full transition" :class="(moreMenu || moreActive()) && 'bg-brand-50'"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span>
+          <span class="w-full truncate text-center" x-text="t('nav_more')"></span>
+        </button>
+      </nav>
+
+      <main class="mx-auto min-w-0 max-w-[1280px] space-y-5 p-4 pb-28 md:space-y-6 md:p-8 lg:pb-10">
+
+        <!-- ===== SUPER ADMIN DASHBOARD  (LIVEWIRE: SuperAdmin\Dashboard) ===== -->
+        <template x-if="page === 'dashboard' && user && overview">
+          <div class="dashboard-view dashboard-view--platform animate-rise space-y-5 md:space-y-6">
+            <div>
+              <h1 class="h-page" x-text="t('sa_title')"></h1>
+              <p class="sub mt-0.5" x-text="t('app_tagline')"></p>
+            </div>
+            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+              <template x-for="s in [['total_companies', overview.total, 'teal'], ['active_companies', overview.active, 'emerald'], ['suspended_companies', overview.suspended, 'rose'], ['company_users', overview.users, 'sky']]" :key="s[0]">
+                <div class="card flex flex-col gap-3 !p-4 sm:flex-row sm:items-center sm:gap-4">
+                  <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl" :class="toneClass(s[2])"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(statIcon(s[0]))"/></svg></span>
+                  <div class="min-w-0">
+                    <p class="text-[13px] font-semibold leading-tight text-ink-500" x-text="t(s[0])"></p>
+                    <p class="text-[28px] font-extrabold leading-tight tracking-tight text-ink-900" :data-test="'stat-' + s[0]" x-text="n(s[1])"></p>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <p class="flex items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200" x-show="overview.withoutOwner > 0">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg><span x-text="t('without_owner') + ': ' + n(overview.withoutOwner)"></span>
+            </p>
+
+            <section class="card-flush">
+              <div class="flex items-center justify-between gap-3 p-5 pb-4">
+                <h2 class="h-card" x-text="t('users_by_company')"></h2>
+                <button type="button" class="btn-soft btn-sm" @click="go('companies')" x-text="t('view_all')"></button>
+              </div>
+              <p class="px-5 pb-6 text-ink-500" x-show="!companies.length" x-text="t('no_data')"></p>
+              <table class="rtable" x-show="companies.length">
+                <thead><tr>
+                  <th x-text="t('company')"></th>
+                  <template x-for="r in companyRoles" :key="r"><th class="num" x-text="t('role_' + r)"></th></template>
+                  <th class="num" x-text="t('total')"></th><th x-text="t('status')"></th>
+                </tr></thead>
+                <tbody>
+                  <template x-for="c in companies" :key="c.id">
+                    <tr>
+                      <td :data-label="t('company')">
+                        <div class="flex items-center gap-3">
+                          <template x-if="c.logo"><img :src="c.logo" alt="" class="h-9 w-9 rounded-xl border border-ink-100 object-contain"></template>
+                          <template x-if="!c.logo"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-xs font-extrabold text-brand-700" x-text="initials(c.nameEn)"></span></template>
+                          <div class="min-w-0"><p class="font-bold text-ink-900" x-text="cname(c)"></p><p class="text-xs text-ink-400" x-text="c.code"></p></div>
+                        </div>
+                      </td>
+                      <td class="num" :data-label="t('role_owner')" x-text="n(c.roles.owner)"></td>
+                      <td class="num" :data-label="t('role_operator')" x-text="n(c.roles.operator)"></td>
+                      <td class="num" :data-label="t('role_salesman')" x-text="n(c.roles.salesman)"></td>
+                      <td class="num" :data-label="t('role_delivery')" x-text="n(c.roles.delivery)"></td>
+                      <td class="num font-extrabold text-ink-900" :data-label="t('total')" x-text="n(c.userCount)"></td>
+                      <td :data-label="t('status')"><span class="badge" :class="badgeClass(c.status)" x-text="t('st_' + c.status)"></span></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </section>
+
+            <div class="grid gap-5 lg:grid-cols-3">
+              <section class="card">
+                <h2 class="h-card mb-4" x-text="t('users_by_role')"></h2>
+                <div class="space-y-4">
+                  <template x-for="r in roleBars()" :key="r.id">
+                    <div>
+                      <div class="mb-1.5 flex justify-between text-sm"><span class="font-semibold text-ink-700" x-text="t('role_' + r.id)"></span><span class="font-extrabold text-ink-900" x-text="n(r.count)"></span></div>
+                      <div class="h-2 overflow-hidden rounded-full bg-ink-100"><div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-700" :style="'width:' + r.w + '%'"></div></div>
+                    </div>
+                  </template>
+                </div>
+              </section>
+              <section class="card">
+                <h2 class="h-card mb-3" x-text="t('system_overview')"></h2>
+                <dl class="divide-y divide-ink-100">
+                  <template x-for="row in [['total_products', n(overview.products)], ['total_customers', n(overview.customers)], ['total_orders', n(overview.orders)], ['order_value', taka(overview.orderValue)], ['storage_used', n(Math.ceil(overview.storageBytes / 1024)) + ' KB']]" :key="row[0]">
+                    <div class="flex justify-between gap-3 py-2.5 text-sm"><dt class="text-ink-500" x-text="t(row[0])"></dt><dd class="text-right font-extrabold text-ink-900" x-text="row[1]"></dd></div>
+                  </template>
+                </dl>
+              </section>
+              <section class="card">
+                <h2 class="h-card mb-4" x-text="t('recent_activity')"></h2>
+                <p class="text-sm text-ink-500" x-show="!overview.activity.length" x-text="t('no_activity')"></p>
+                <ul class="relative space-y-4 before:absolute before:bottom-1 before:left-[5px] before:top-1 before:w-px before:bg-ink-100">
+                  <template x-for="(a, i) in overview.activity" :key="i">
+                    <li class="relative pl-6 text-sm">
+                      <span class="absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-white bg-brand-500 ring-1 ring-brand-200"></span>
+                      <p class="font-bold text-ink-900" x-text="t('act_' + a.type)"></p>
+                      <p class="text-[13px] text-ink-500" x-text="cname(a) + ' · ' + dateTime(a.at)"></p>
+                    </li>
+                  </template>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== COMPANY MANAGEMENT  (LIVEWIRE: SuperAdmin\Companies) ===== -->
+        <template x-if="page === 'companies' && user && user.role === 'super_admin'">
+          <div class="animate-rise space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="h-page" x-text="t('company_mgmt')"></h1>
+                <p class="sub mt-0.5" x-text="t('results_count', { n: n(filteredCompanies().length) })"></p>
+              </div>
+              <button type="button" data-test="add-company" class="btn-primary" @click="openCompany(null)"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('plus')"/></svg><span x-text="t('add_company')"></span></button>
+            </div>
+            <div class="card flex flex-col gap-3 !p-3 sm:flex-row sm:items-center">
+              <div class="relative sm:flex-1">
+                <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg>
+                <input type="search" class="input input-icon" x-model="query" :placeholder="t('search')" :aria-label="t('search')">
+              </div>
+              <div class="sm:w-56"><select x-select2="s2CompanyStatus()"></select></div>
+            </div>
+            <p class="card text-ink-500" x-show="!filteredCompanies().length" x-text="t('no_data')"></p>
+            <div class="grid gap-5 xl:grid-cols-2">
+              <template x-for="c in filteredCompanies()" :key="c.id">
+                <article class="card-flush transition hover:shadow-lift" :data-test="'company-' + c.code">
+                  <div class="flex items-start gap-4 p-5">
+                    <template x-if="c.logo"><img :src="c.logo" alt="" class="h-14 w-14 shrink-0 rounded-2xl border border-ink-100 object-contain"></template>
+                    <template x-if="!c.logo"><span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-100 to-brand-200 text-lg font-extrabold text-brand-800" x-text="initials(c.nameEn)"></span></template>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-start justify-between gap-2">
+                        <h2 class="text-base font-extrabold leading-snug text-ink-900" x-text="cname(c)"></h2>
+                        <span class="badge shrink-0" :class="badgeClass(c.status)" x-text="t('st_' + c.status)"></span>
+                      </div>
+                      <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-ink-500">
+                        <span class="chip" x-text="c.code"></span>
+                        <span class="inline-flex items-center gap-1"><svg class="ic h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('phone')"/></svg><span x-text="c.phone"></span></span>
+                      </p>
+                      <p class="mt-1 flex items-start gap-1 text-[13px] text-ink-500"><svg class="ic mt-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('pin')"/></svg><span x-text="loc(c, 'address', 'addressBn')"></span></p>
+                    </div>
+                  </div>
+                  <dl class="mx-5 grid grid-cols-3 gap-3 rounded-2xl bg-ink-50 p-3.5 text-sm">
+                    <div><dt class="text-xs font-semibold text-ink-400" x-text="t('owner')"></dt><dd class="mt-0.5 font-bold" :class="c.owner ? 'text-ink-900' : 'text-amber-700'" x-text="c.owner ? pname(c.owner) : t('no_owner')"></dd></div>
+                    <div><dt class="text-xs font-semibold text-ink-400" x-text="t('users')"></dt><dd class="mt-0.5 font-bold text-ink-900" x-text="n(c.userCount)"></dd></div>
+                    <div><dt class="text-xs font-semibold text-ink-400" x-text="t('print_language')"></dt><dd class="mt-0.5 font-bold text-ink-900" x-text="t('print_' + c.printLanguage)"></dd></div>
+                  </dl>
+                  <div class="flex flex-wrap gap-1.5 px-5 pt-4">
+                    <template x-for="m in c.paymentMethods" :key="m"><span class="chip" x-text="t('pm_' + m)"></span></template>
+                  </div>
+                  <div class="mt-4 flex flex-wrap gap-2 border-t border-ink-100 bg-ink-50/50 p-4">
+                    <button type="button" data-act="edit" class="btn-ghost btn-sm" @click="openCompany(c)"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg><span x-text="t('edit')"></span></button>
+                    <button type="button" data-act="owner" class="btn-ghost btn-sm" @click="openOwner(c)"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('key')"/></svg><span x-text="t('manage_owner')"></span></button>
+                    <button type="button" data-act="status" class="btn-ghost btn-sm" @click="toggleStatus(c)"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(c.status === 'active' ? 'pause' : 'play')"/></svg><span x-text="c.status === 'active' ? t('suspend') : t('activate')"></span></button>
+                    <button type="button" data-act="delete" class="btn-ghost btn-sm ml-auto !text-rose-600 hover:!border-rose-200 hover:!bg-rose-50" @click="openConfirm('delete', c)"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('trash')"/></svg><span x-text="t('delete')"></span></button>
+                  </div>
+                </article>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== BACKUP & RESTORE  (LIVEWIRE: SuperAdmin\BackupRestore) ===== -->
+        <template x-if="page === 'backup' && user && user.role === 'super_admin'">
+          <div class="animate-rise space-y-5">
+            <h1 class="h-page" x-text="t('nav_backup')"></h1>
+            <div class="grid items-start gap-5 lg:grid-cols-2">
+              <section class="card space-y-4">
+                <div class="flex items-center gap-3">
+                  <span class="grid h-11 w-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('download')"/></svg></span>
+                  <h2 class="h-card text-base" x-text="t('export_title')"></h2>
+                </div>
+                <p class="sub" x-text="t('export_help')"></p>
+                <div><label class="label" x-text="t('company')"></label><select x-select2="s2BackupCompany()"></select></div>
+                <button type="button" data-test="export" class="btn-primary w-full" :disabled="!backupCompanyId" @click="exportCompany(backupCompanyId)"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('download')"/></svg><span x-text="t('export_json')"></span></button>
+              </section>
+
+              <section class="card space-y-4">
+                <div class="flex items-center gap-3">
+                  <span class="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('upload')"/></svg></span>
+                  <h2 class="h-card text-base" x-text="t('import_title')"></h2>
+                </div>
+                <p class="sub" x-text="t('import_help')"></p>
+                <label class="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-ink-200 bg-ink-50/60 px-4 py-7 text-center transition hover:border-brand-400 hover:bg-brand-50/50 focus-within:ring-4 focus-within:ring-brand-500/15">
+                  <svg class="ic h-7 w-7 text-brand-600" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('upload')"/></svg>
+                  <span class="text-sm font-bold text-ink-700" x-text="t('choose_file')"></span>
+                  <input type="file" data-test="import-file" accept=".json,application/json" class="sr-only" @change="readBackup($event)">
+                </label>
+                <p class="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700" role="alert" data-test="import-error" x-show="importError" x-text="importError && t(importError)"></p>
+                <template x-if="preview">
+                  <div class="space-y-3 rounded-2xl border border-ink-100 p-4" data-test="import-preview">
+                    <div>
+                      <p class="font-extrabold text-ink-900" x-text="cname(preview.company) + ' (' + preview.company.code + ')'"></p>
+                      <p class="text-sm text-ink-500" x-text="t('backup_date') + ': ' + dateTime(preview.exportedAt)"></p>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
+                      <template x-for="row in [['users', preview.counts.users], ['total_products', preview.counts.products], ['total_customers', preview.counts.customers], ['total_orders', preview.counts.orders], ['nav_payments', preview.counts.payments]]" :key="row[0]">
+                        <div class="flex justify-between"><dt class="text-ink-500" x-text="t(row[0])"></dt><dd class="font-extrabold text-ink-900" x-text="n(row[1])"></dd></div>
+                      </template>
+                    </dl>
+                    <p class="rounded-xl p-3 text-sm font-semibold" :class="preview.exists ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'" x-text="preview.exists ? t('will_replace') : t('will_add')"></p>
+                    <p class="text-sm text-ink-500" x-text="t('password_note', { p: demoPassword })"></p>
+                    <div class="flex gap-2">
+                      <button type="button" class="btn-ghost flex-1" @click="resetImport()" x-text="t('cancel')"></button>
+                      <button type="button" data-test="import-confirm" class="flex-1" :class="preview.exists ? 'btn-danger' : 'btn-primary'" @click="runImport()" x-text="preview.exists ? t('restore_now') : t('add_now')"></button>
+                    </div>
+                  </div>
+                </template>
+              </section>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== ROLE DASHBOARDS: Owner / Operator / Salesman / Delivery ===== -->
+        <template x-if="page === 'dashboard' && user && user.role !== 'super_admin'">
+          <div class="dashboard-view animate-rise space-y-5 md:space-y-6" :data-role="user.role">
+            <section class="hero relative overflow-hidden rounded-3xl p-6 text-white shadow-lift md:p-8">
+              <div class="dot-grid absolute inset-0 opacity-40"></div>
+              <div class="relative flex flex-wrap items-end justify-between gap-4">
+                <div class="min-w-0">
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-brand-100 ring-1 ring-white/20" x-text="t('role_' + user.role) + ' · ' + cname(company)"></span>
+                  <h1 class="mt-3 text-[26px] font-extrabold leading-tight tracking-tight md:text-[32px]" x-text="t('welcome', { name: pname(user) })"></h1>
+                  <p class="mt-1 text-[15px] text-ink-200" x-text="t('hero_hello')"></p>
+                </div>
+                <div class="hidden items-center gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-semibold ring-1 ring-white/20 sm:flex">
+                  <svg class="ic h-[18px] w-[18px] text-brand-200" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg><span x-text="todayLabel()"></span>
+                </div>
+              </div>
+            </section>
+
+            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+              <template x-for="s in stats()" :key="s.key">
+                <div class="card flex flex-col gap-3 !p-4 transition hover:-translate-y-0.5 hover:shadow-lift">
+                  <span class="grid h-11 w-11 place-items-center rounded-2xl" :class="toneClass(s.tone)"><svg class="ic h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(s.icon)"/></svg></span>
+                  <div class="min-w-0">
+                    <p class="text-[13px] font-semibold leading-tight text-ink-500" x-text="t(s.key)"></p>
+                    <p class="mt-1 break-words text-[22px] font-extrabold leading-tight tracking-tight text-ink-900 md:text-2xl" x-text="s.value"></p>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <section class="card space-y-3" x-show="user.role === 'salesman'">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 class="h-card">Sales route & quick order</h2><p class="sub">Shops due for a visit today or earlier</p></div>
+                <button type="button" class="btn-primary" @click="openOrder()"><svg class="ic h-4 w-4" viewBox="0 0 24 24"><path :d="icon('plus')"/></svg> New order</button>
+              </div>
+              <template x-if="data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).length">
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <template x-for="c in data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).slice(0,6)" :key="c.id">
+                    <div class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 p-3">
+                      <div class="min-w-0"><p class="truncate font-bold" x-text="loc(c,'shopEn','shopBn')"></p><p class="text-xs text-amber-800" x-text="c.area || 'Route visit due'"></p></div>
+                      <a class="btn-soft btn-sm" :href="'tel:'+c.phone">Call</a>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <p class="sub" x-show="!data.customers.some(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday())">No route visits are due.</p>
+            </section>
+
+            <div class="grid gap-5 lg:grid-cols-3" x-show="user.role !== 'delivery'">
+              <section class="card lg:col-span-2">
+                <div class="mb-4 flex flex-wrap items-start justify-between gap-2">
+                  <div><h2 class="h-card" x-text="t('sales_trend')"></h2><p class="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-900" x-text="taka(weekTotal())"></p></div>
+                  <span class="badge badge-green" x-text="t('last_7_days')"></span>
+                </div>
+                <div class="flex h-48 items-stretch gap-2 sm:gap-3">
+                  <template x-for="r in weekSeries()" :key="r.iso">
+                    <div class="group flex h-full flex-1 flex-col items-center gap-1.5" :title="taka(r.value)">
+                      <div class="flex w-full flex-1 items-end pt-6">
+                        <div class="relative w-full" :style="'height:' + r.h + '%'">
+                          <span class="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold leading-none" :class="r.today ? 'text-brand-700' : 'text-ink-400'" x-text="r.value ? compact(r.value) : ''"></span>
+                          <div class="bar h-full w-full animate-grow rounded-t-xl transition-colors" :class="r.today ? 'bg-gradient-to-t from-brand-700 to-brand-400' : 'bg-ink-200 group-hover:bg-brand-300'"></div>
+                        </div>
+                      </div>
+                      <span class="text-[11px] font-semibold" :class="r.today ? 'text-brand-700' : 'text-ink-400'" x-text="r.day"></span>
+                    </div>
+                  </template>
+                </div>
+              </section>
+
+              <section class="card">
+                <h2 class="h-card mb-4" x-text="t('order_mix')"></h2>
+                <div class="flex h-3 overflow-hidden rounded-full bg-ink-100">
+                  <template x-for="m in statusMix()" :key="m.id"><div class="h-full transition-all duration-700" :class="statusBar(m.id)" :style="'width:' + m.w + '%'" x-show="m.count"></div></template>
+                </div>
+                <ul class="mt-5 space-y-3">
+                  <template x-for="m in statusMix()" :key="m.id">
+                    <li class="flex items-center justify-between gap-3 text-sm">
+                      <span class="flex items-center gap-2.5 font-semibold text-ink-700"><span class="h-2.5 w-2.5 rounded-full" :class="statusBar(m.id)"></span><span x-text="t('st_' + m.id)"></span></span>
+                      <span class="font-extrabold text-ink-900"><span x-text="n(m.count)"></span> <span class="ml-1 text-xs font-semibold text-ink-400" x-text="d(m.pct) + '%'"></span></span>
+                    </li>
+                  </template>
+                </ul>
+              </section>
+            </div>
+
+            <template x-if="user && ['owner', 'operator'].includes(user.role)">
+              <section class="card">
+                <div class="mb-3 flex items-center gap-3">
+                  <span class="grid h-9 w-9 place-items-center rounded-xl bg-rose-50 text-rose-600"><svg class="ic h-5 w-5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg></span>
+                  <h2 class="h-card" x-text="t('low_stock')"></h2>
+                </div>
+                <p class="flex items-center gap-2 text-sm font-semibold text-emerald-700" x-show="!lowStock().length"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('checkc')"/></svg><span x-text="t('stock_ok_all')"></span></p>
+                <ul class="divide-y divide-ink-100">
+                  <template x-for="p in lowStock()" :key="p.id">
+                    <li class="flex items-center justify-between gap-3 py-3">
+                      <div class="min-w-0"><p class="truncate font-semibold text-ink-900" x-text="loc(p, 'nameEn', 'nameBn')"></p><p class="text-xs text-ink-400" x-text="t('reorder_at', { n: n(p.reorderLevel) })"></p></div>
+                      <span class="badge badge-red shrink-0" x-text="n(p.stock) + ' ' + t('unit_' + p.unit)"></span>
+                    </li>
+                  </template>
+                </ul>
+              </section>
+            </template>
+          </div>
+        </template>
+
+        <!-- ===== ORDERS / DELIVERIES (also the dashboard list) ===== -->
+        <template x-if="user && user.role !== 'super_admin' && ['dashboard', 'orders', 'deliveries'].includes(page)">
+          <section class="card-flush animate-rise" :class="page === 'dashboard' && 'dashboard-orders'">
+            <div class="flex flex-wrap items-center justify-between gap-2 p-5" :class="page === 'dashboard' && 'pb-3'">
+              <div>
+                <h2 :class="page === 'dashboard' ? 'h-card' : 'h-page'" x-text="page === 'dashboard' ? t(user.role === 'delivery' ? 'nav_deliveries' : 'recent_orders') : t(user.role === 'delivery' ? 'nav_deliveries' : 'nav_orders')"></h2>
+                <p class="sub mt-0.5" x-show="page !== 'dashboard'" x-text="t('results_count', { n: n(orderRows().length) }) + ' · ' + t('orders_value') + ' ' + taka(sum(orderRows().filter((o) => o.status !== 'cancelled'), 'total'))"></p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" class="btn-primary btn-sm" x-show="user.role === 'salesman' && page !== 'dashboard'" @click="openOrder()">+ New order</button>
+                <button type="button" class="btn-soft btn-sm" x-show="page === 'dashboard'" @click="go(user.role === 'delivery' ? 'deliveries' : 'orders')" x-text="t('view_all')"></button>
+              </div>
+            </div>
+
+            <!-- filter bar -->
+            <div class="flex flex-col gap-3 border-y border-ink-100 bg-ink-50/50 p-4" x-show="page !== 'dashboard'">
+              <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1.1fr]">
+                <div class="relative">
+                  <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg>
+                  <input type="search" class="input input-icon" x-model="query" :placeholder="t('search_orders')" :aria-label="t('search_orders')">
+                </div>
+                <div><select x-select2="s2Status(['pending', 'approved', 'out_for_delivery', 'delivered', 'cancelled'])"></select></div>
+                <div class="relative md:col-span-2 xl:col-span-1">
+                  <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg>
+                  <input type="text" class="input input-icon cursor-pointer bg-white" x-datepicker="dpConfig()" :aria-label="t('date_range')">
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <template x-for="k in ['today', 'week', 'month']" :key="k">
+                  <button type="button" class="rounded-full px-3.5 py-1.5 text-[13px] font-bold transition" :class="presetActive(k) ? 'bg-brand-600 text-white shadow-glow' : 'bg-white text-ink-600 ring-1 ring-ink-200 hover:bg-ink-50'" @click="presetRange(k)" x-text="k === 'today' ? t('today') : k === 'week' ? t('last_7_days') : t('this_month')"></button>
+                </template>
+                <button type="button" class="ml-auto inline-flex items-center gap-1.5 text-[13px] font-bold text-ink-500 hover:text-rose-600" x-show="hasFilters()" @click="clearFilters()"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg><span x-text="t('clear_filters')"></span></button>
+              </div>
+            </div>
+
+            <p class="px-5 py-10 text-center text-ink-500" x-show="!orderRows().length" x-text="t('no_data')"></p>
+            <table class="rtable" x-show="orderRows().length">
+              <thead><tr><th x-text="t('order_no')"></th><th x-text="t('date')"></th><th x-text="t('shop')"></th><th x-text="t('area')"></th><th class="num" x-text="t('total')"></th><th x-text="t('status')"></th><th>Invoice</th></tr></thead>
+              <tbody>
+                <template x-for="o in orderRows()" :key="o.id">
+                  <tr>
+                    <td :data-label="t('order_no')"><span class="inline-flex items-center rounded-lg bg-brand-50 px-2 py-1 text-[13px] font-extrabold text-brand-800" x-text="o.number"></span></td>
+                    <td :data-label="t('date')" class="text-ink-600" x-text="date(o.date)"></td>
+                    <td :data-label="t('shop')">
+                      <span>
+                        <span class="block font-bold text-ink-900" x-text="shopName(o.customerId)"></span>
+                        <template x-if="user && user.role === 'delivery'"><a class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-700 hover:underline" :href="'tel:' + shopPhone(o.customerId)"><svg class="ic h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('phone')"/></svg><span x-text="shopPhone(o.customerId)"></span></a></template>
+                      </span>
+                    </td>
+                    <td :data-label="t('area')" class="text-ink-600" x-text="shopArea(o.customerId)"></td>
+                    <td :data-label="t('total')" class="num font-extrabold text-ink-900" x-text="taka(o.total)"></td>
+                    <td :data-label="t('status')"><span class="badge" :class="badgeClass(o.status)" x-text="t('st_' + o.status)"></span></td>
+                    <td :data-label="'Invoice'"><div class="flex gap-1"><button type="button" class="btn-ghost btn-sm" @click="printInvoice(o)">Print</button><button type="button" class="btn-soft btn-sm" @click="shareInvoice(o)">Share</button><button type="button" class="btn-soft btn-sm" x-show="user.role === 'operator' || user.role === 'owner'" @click="openAssign(o)">Assign</button><button type="button" class="btn-ghost btn-sm" x-show="o.deliveryManId" @click="printChallan(o)">Challan</button><button type="button" class="btn-primary btn-sm" x-show="user.role === 'delivery' && o.status === 'out_for_delivery'" @click="openReconcile(o)">Reconcile</button></div></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </section>
+        </template>
+
+        
+        <!-- =============== REPORTS HUB =============== -->
+        <template x-if="user && page === 'reports' && ['owner','operator'].includes(user.role)">
+          <section class="card-flush animate-rise space-y-4 p-4 md:p-6 report-screen">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div><h1 class="h-page" x-text="lang==='bn'?'রিপোর্ট হাব':'Reports hub'"></h1><p class="sub" x-text="lang==='bn'?'তারিখ, ভাষা ও ফরম্যাট অনুযায়ী রিপোর্ট দেখুন':'Filter business reports by date range and export or print'"></p></div>
+              <div class="flex flex-wrap gap-2">
+                <button class="btn-ghost btn-sm text-rose-700" @click="resetDemo()" x-text="lang === 'bn' ? 'ডেমো ডেটা রিসেট' : 'Reset Demo Data'"></button>
+                <button class="btn-soft btn-sm" @click="reportExportCsv()">↓ CSV</button>
+                <button class="btn-primary btn-sm" @click="printReport()">▤ <span x-text="lang==='bn'?'প্রিন্ট':'Print'"></span></button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <template x-for="p in [{id:'daily',label:lang==='bn'?'দৈনিক':'Daily'},{id:'weekly',label:lang==='bn'?'সাপ্তাহিক':'Weekly'},{id:'monthly',label:lang==='bn'?'মাসিক':'Monthly'},{id:'custom',label:lang==='bn'?'নিজস্ব তারিখ':'Custom date'}]" :key="p.id">
+                <button class="rounded-xl border px-3 py-2.5 text-sm font-bold" :class="reportPeriod===p.id?'border-brand-500 bg-brand-50 text-brand-800':'border-line bg-white text-ink-600'" @click="setReportPeriod(p.id)" x-text="p.label"></button>
+              </template>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2" x-show="reportPeriod==='custom'">
+              <label class="field"><span x-text="lang==='bn'?'শুরুর তারিখ':'From'"></span><input class="input" x-datepicker="dpField($data,'reportFrom')"></label>
+              <label class="field"><span x-text="lang==='bn'?'শেষ তারিখ':'To'"></span><input class="input" x-datepicker="dpField($data,'reportTo')"></label>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <template x-for="r in reportDefinitions()" :key="r.id">
+                <button class="rounded-full border px-3 py-2 text-xs font-bold" :class="reportType===r.id?'border-brand-600 bg-brand-600 text-white':'border-line bg-white text-ink-600'" @click="reportType=r.id" x-text="r.name"></button>
+              </template>
+            </div>
+            <div class="flex items-center justify-between gap-3 border-b border-line pb-3">
+              <div><h2 class="font-extrabold text-ink-900" x-text="reportDefinitions().find(r=>r.id===reportType)?.name"></h2><p class="text-xs text-ink-500" x-text="reportFrom+' — '+reportTo"></p></div>
+              <span class="badge badge-blue" x-text="n(reportRows().rows.length)+' '+(lang==='bn'?'টি রেকর্ড':'records')"></span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[680px] text-left text-sm">
+                <thead><tr class="border-b border-line bg-slate-50 text-xs uppercase text-ink-500"><template x-for="(col,i) in reportRows().columns" :key="i"><th class="px-3 py-3 font-bold" x-text="col"></th></template></tr></thead>
+                <tbody>
+                  <template x-for="(row,ri) in reportRows().rows" :key="ri"><tr class="border-b border-line last:border-0"><template x-for="(cell,ci) in row" :key="ci"><td class="whitespace-nowrap px-3 py-3" x-text="typeof cell==='number'?taka(cell):cell"></td></template></tr></template>
+                  <tr x-show="!reportRows().rows.length"><td class="px-3 py-10 text-center text-ink-400" :colspan="reportRows().columns.length" x-text="lang==='bn'?'এই সময়ে কোনো তথ্য নেই':'No records for this period'"></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-xs text-ink-400" x-show="reportType==='profit'" x-text="lang==='bn'?'সূত্র: VAT বাদে নেট বিক্রয় − COGS − অপচয় ক্ষতি':'Formula: Net Sales ex-VAT − COGS − Wastage Loss. COGS uses product cost or latest purchase unit cost.'"></p>
+          </section>
+        </template>
+
+        <!-- ===== CUSTOMER DUE COLLECTION ===== -->
+        <template x-if="user && page === 'dues'">
+          <section class="card-flush animate-rise">
+            <div class="flex flex-wrap items-end justify-between gap-3 p-5">
+              <div><h1 class="h-page" x-text="t('nav_dues')"></h1><p class="sub" x-text="t('dues_sub')"></p></div>
+              <div class="text-right"><p class="text-xs font-semibold text-ink-500" x-text="t('total_due')"></p><p class="text-2xl font-extrabold text-rose-600" x-text="taka(shopDueTotal(dueRows()))"></p></div>
+            </div>
+            <div class="p-4 border-y border-ink-100"><input class="input" type="search" x-model="query" :placeholder="t('search_shops')" :aria-label="t('search_shops')"></div>
+            <div class="divide-y divide-ink-100">
+              <template x-for="c in dueRows()" :key="c.id">
+                <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div class="min-w-0">
+                    <p class="font-bold" x-text="loc(c,'shopEn','shopBn')"></p>
+                    <p class="text-sm text-ink-500" x-text="[d(c.phone), loc(c,'area','areaBn'), salesmanName(c.salesmanId)].filter(Boolean).join(' · ')"></p>
+                    <p class="font-extrabold text-rose-600" x-text="taka(c.due)"></p>
+                  </div>
+                  <div class="flex gap-2"><button type="button" class="btn-soft btn-sm" @click="viewShop(c)" x-text="t('shop_ledger')"></button><button type="button" class="btn-primary btn-sm" @click="openDue(c)" x-text="t('collect_due')"></button></div>
+                </div>
+              </template>
+              <p class="p-8 text-center text-ink-500" x-show="!dueRows().length" x-text="t('no_dues')"></p>
+            </div>
+          </section>
+        </template>
+
+        <!-- ===== CUSTOMER / SHOP DIRECTORY  (LIVEWIRE: Customers\Directory) ===== -->
+        <template x-if="user && page === 'customers'">
+          <section class="card-flush animate-rise">
+            <div class="flex flex-wrap items-center justify-between gap-3 p-5">
+              <div><h1 class="h-page" x-text="t('shop_directory')"></h1><p class="sub mt-0.5" x-text="t('results_count', { n: n(customerRows().length) })"></p></div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="btn-primary btn-sm" x-show="canManageShops()" @click="openShop()"><span aria-hidden="true">＋</span><span x-text="t('add_shop')"></span></button>
+                <button type="button" class="btn-primary btn-sm" x-show="user.role === 'salesman'" @click="openOrder()">+ New order</button>
+              </div>
+            </div>
+            <div class="grid gap-3 px-5 pb-5 sm:grid-cols-3">
+              <div class="rounded-2xl border border-ink-100 p-4"><p class="text-xs font-semibold text-ink-500" x-text="t('total_shops')"></p><p class="mt-1 text-2xl font-extrabold text-ink-900" x-text="n(customerRows().length)"></p></div>
+              <div class="rounded-2xl border border-ink-100 p-4"><p class="text-xs font-semibold text-ink-500" x-text="t('shops_with_due')"></p><p class="mt-1 text-2xl font-extrabold text-ink-900" x-text="n(customerRows().filter((c) => Number(c.due) > 0).length)"></p></div>
+              <div class="rounded-2xl border border-ink-100 p-4"><p class="text-xs font-semibold text-ink-500" x-text="t('total_due')"></p><p class="mt-1 text-2xl font-extrabold text-rose-600" x-text="taka(shopDueTotal(customerRows()))"></p></div>
+            </div>
+            <div class="grid gap-3 border-y border-ink-100 bg-ink-50/50 p-4 md:grid-cols-[1.6fr_1fr_1fr_1fr_auto]">
+              <div class="relative">
+                <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg>
+                <input type="search" class="input input-icon" x-model="query" :placeholder="t('search_shops')" :aria-label="t('search_shops')">
+              </div>
+              <div><select x-select2="s2Area()"></select></div>
+              <div x-show="user.role !== 'salesman'"><select x-select2="s2SalesmanFilter()"></select></div>
+              <div><select x-select2="s2DueFilter()"></select></div>
+              <button type="button" class="btn-ghost" x-show="hasFilters()" @click="clearFilters()"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg><span x-text="t('clear')"></span></button>
+            </div>
+            <p class="px-5 py-10 text-center text-ink-500" x-show="!customerRows().length" x-text="t('no_data')"></p>
+            <div class="overflow-x-auto" x-show="customerRows().length"><table class="rtable">
+              <thead><tr><th x-text="t('shop')"></th><th x-text="t('mobile')"></th><th x-text="t('route_address')"></th><th x-text="t('assigned_salesman')"></th><th class="num" x-text="t('opening_due')"></th><th class="num" x-text="t('current_due')"></th><th class="num" x-text="t('actions')"></th></tr></thead>
+              <tbody>
+                <template x-for="c in customerRows()" :key="c.id">
+                  <tr>
+                    <td :data-label="t('shop')">
+                      <div class="flex items-center gap-3">
+                        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-sky-50 to-sky-100 text-[13px] font-extrabold text-sky-700" x-text="initials(c.shopEn)"></span>
+                        <span class="min-w-0"><span class="block font-bold text-ink-900" x-text="loc(c, 'shopEn', 'shopBn')"></span><span class="block text-xs text-ink-500" x-show="c.contact || c.routeDueDate || c.visitDueDate" x-text="[c.contact, (c.routeDueDate || c.visitDueDate) ? 'Visit ' + (c.routeDueDate || c.visitDueDate) : ''].filter(Boolean).join(' · ')"></span></span>
+                      </div>
+                    </td>
+                    <td :data-label="t('mobile')"><a class="inline-flex items-center gap-1.5 font-semibold text-brand-700 hover:underline" :href="'tel:' + c.phone"><svg class="ic h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('phone')"/></svg><span x-text="d(c.phone)"></span></a></td>
+                    <td :data-label="t('route_address')"><span class="chip" x-show="c.area" x-text="loc(c, 'area', 'areaBn')"></span></td>
+                    <td :data-label="t('assigned_salesman')" class="text-ink-600" x-text="salesmanName(c.salesmanId)"></td>
+                    <td :data-label="t('opening_due')" class="num text-ink-600" x-text="taka(c.openingDue || 0)"></td>
+                    <td :data-label="t('current_due')" class="num font-extrabold" :class="c.due > 0 ? 'text-rose-600' : 'text-ink-400'" x-text="taka(c.due)"></td>
+                    <td :data-label="t('actions')" class="num">
+                      <div class="flex flex-wrap justify-end gap-1.5">
+                        <button type="button" class="btn-soft btn-sm" @click="viewShop(c)" x-text="t('view_shop')"></button>
+                        <button type="button" class="btn-ghost btn-sm" x-show="canManageShops()" @click="openShop(c)" x-text="t('edit')"></button>
+                        <button type="button" class="btn-primary btn-sm" x-show="canManageShops() && c.due > 0" @click="openDue(c)" x-text="t('collect_due')"></button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table></div>
+          </section>
+        </template>
+
+        <!-- ===== PRODUCTS ===== -->
+        <template x-if="user && page === 'products'">
+          <section class="card-flush animate-rise">
+            <div class="p-5"><h1 class="h-page" x-text="t('nav_products')"></h1><p class="sub mt-0.5" x-text="t('results_count', { n: n(productRows().length) })"></p></div>
+            <div class="grid gap-3 border-y border-ink-100 bg-ink-50/50 p-4 md:grid-cols-[1.4fr_1fr_auto]">
+              <div class="relative">
+                <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg>
+                <input type="search" class="input input-icon" x-model="query" :placeholder="t('search_products')" :aria-label="t('search_products')">
+              </div>
+              <div><select x-select2="s2Stock()"></select></div>
+              <button type="button" class="btn-ghost" x-show="hasFilters()" @click="clearFilters()"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg><span x-text="t('clear')"></span></button>
+            </div>
+            <p class="px-5 py-10 text-center text-ink-500" x-show="!productRows().length" x-text="t('no_data')"></p>
+            <table class="rtable" x-show="productRows().length">
+              <thead><tr><th x-text="t('product')"></th><th x-text="t('sku')"></th><th class="num" x-text="t('price')"></th><th x-text="t('stock')"></th><th x-text="t('status')"></th><th>Invoice</th></tr></thead>
+              <tbody>
+                <template x-for="p in productRows()" :key="p.id">
+                  <tr>
+                    <td :data-label="t('product')">
+                      <div class="flex items-center gap-3">
+                        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600"><svg class="ic h-5 w-5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('box')"/></svg></span>
+                        <span class="font-bold text-ink-900" x-text="loc(p, 'nameEn', 'nameBn')"></span>
+                      </div>
+                    </td>
+                    <td :data-label="t('sku')"><span class="chip" x-text="p.sku"></span></td>
+                    <td :data-label="t('price')" class="num font-extrabold text-ink-900" x-text="taka(p.price)"></td>
+                    <td :data-label="t('stock')">
+                      <div class="w-full md:w-40">
+                        <p class="mb-1.5 text-[13px] font-bold text-ink-800 md:text-left" x-text="n(p.stock) + ' ' + t('unit_' + p.unit)"></p>
+                        <div class="hidden h-1.5 overflow-hidden rounded-full bg-ink-100 md:block"><div class="h-full rounded-full transition-all duration-700" :class="p.stock <= p.reorderLevel ? 'bg-rose-500' : 'bg-emerald-500'" :style="'width:' + stockPct(p) + '%'"></div></div>
+                      </div>
+                    </td>
+                    <td :data-label="t('status')"><span class="badge" :class="badgeClass(p.stock <= p.reorderLevel ? 'low' : 'ok')" x-text="t(p.stock <= p.reorderLevel ? 'st_low' : 'st_ok')"></span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </section>
+        </template>
+
+        <!-- ===== PAYMENTS ===== -->
+        <template x-if="user && page === 'payments'">
+          <section class="card-flush animate-rise">
+            <div class="flex flex-wrap items-center justify-between gap-3 p-5">
+              <div><h1 class="h-page" x-text="t('nav_payments')"></h1><p class="sub mt-0.5" x-text="t('results_count', { n: n(paymentRows().length) })"></p></div>
+              <div class="rounded-2xl bg-brand-50 px-4 py-2.5 text-right ring-1 ring-brand-100">
+                <p class="text-xs font-bold text-brand-700" x-text="t('collected_total')"></p>
+                <p class="text-xl font-extrabold tracking-tight text-brand-900" x-text="taka(sum(paymentRows(), 'amount'))"></p>
+              </div>
+            </div>
+            <div class="flex flex-col gap-3 border-y border-ink-100 bg-ink-50/50 p-4">
+              <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1.1fr]">
+                <div class="relative">
+                  <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg>
+                  <input type="search" class="input input-icon" x-model="query" :placeholder="t('search_shops')" :aria-label="t('search_shops')">
+                </div>
+                <div><select x-select2="s2Method()"></select></div>
+                <div class="relative md:col-span-2 xl:col-span-1">
+                  <svg class="ic field-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg>
+                  <input type="text" class="input input-icon cursor-pointer bg-white" x-datepicker="dpConfig()" :aria-label="t('date_range')">
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <template x-for="k in ['today', 'week', 'month']" :key="k">
+                  <button type="button" class="rounded-full px-3.5 py-1.5 text-[13px] font-bold transition" :class="presetActive(k) ? 'bg-brand-600 text-white shadow-glow' : 'bg-white text-ink-600 ring-1 ring-ink-200 hover:bg-ink-50'" @click="presetRange(k)" x-text="k === 'today' ? t('today') : k === 'week' ? t('last_7_days') : t('this_month')"></button>
+                </template>
+                <button type="button" class="ml-auto inline-flex items-center gap-1.5 text-[13px] font-bold text-ink-500 hover:text-rose-600" x-show="hasFilters()" @click="clearFilters()"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg><span x-text="t('clear_filters')"></span></button>
+              </div>
+            </div>
+            <p class="px-5 py-10 text-center text-ink-500" x-show="!paymentRows().length" x-text="t('no_data')"></p>
+            <table class="rtable" x-show="paymentRows().length">
+              <thead><tr><th x-text="t('date')"></th><th x-text="t('shop')"></th><th x-text="t('method')"></th><th class="num" x-text="t('amount')"></th></tr></thead>
+              <tbody>
+                <template x-for="p in paymentRows()" :key="p.id">
+                  <tr>
+                    <td :data-label="t('date')" class="text-ink-600" x-text="date(p.date)"></td>
+                    <!-- Delivery staff only load shops on their assigned orders -->
+                    <td :data-label="t('shop')" class="font-bold text-ink-900" x-text="shopName(p.customerId) || '—'"></td>
+                    <td :data-label="t('method')"><span class="chip" x-text="t('pm_' + p.method)"></span></td>
+                    <td :data-label="t('amount')" class="num font-extrabold text-emerald-700" x-text="taka(p.amount)"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </section>
+        </template>
+
+        <!-- ===== TEAM (Owner) ===== -->
+        <template x-if="user && page === 'team'">
+          <div class="animate-rise space-y-5">
+            <div><h1 class="h-page" x-text="t('nav_team')"></h1><p class="sub mt-0.5" x-text="t('results_count', { n: n(data.users.length) })"></p></div>
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <template x-for="u in data.users" :key="u.id">
+                <article class="card flex items-center gap-4 transition hover:-translate-y-0.5 hover:shadow-lift">
+                  <span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-lg font-extrabold" :class="roleTone(u.role)" x-text="initials(pname(u))"></span>
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate font-extrabold text-ink-900" x-text="pname(u)"></p>
+                    <p class="text-sm font-semibold text-ink-500" x-text="t('role_' + u.role)"></p>
+                    <p class="mt-1 inline-flex items-center gap-1.5 text-[13px] text-ink-400"><svg class="ic h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('phone')"/></svg><span x-text="u.phone"></span></p>
+                  </div>
+                  <span class="badge shrink-0" :class="badgeClass(u.active ? 'active' : 'inactive')" x-text="t(u.active ? 'st_active' : 'st_inactive')"></span>
+                </article>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- ===== MY ACCESS (all roles) ===== -->
+        <template x-if="user && page === 'access'">
+          <section class="card max-w-3xl animate-rise !p-6">
+            <div class="flex items-center gap-4">
+              <span class="grid h-14 w-14 place-items-center rounded-2xl" :class="roleTone(user.role)"><svg class="ic h-7 w-7" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('shield')"/></svg></span>
+              <div><h1 class="h-page !text-[22px]" x-text="t('access_title')"></h1><p class="font-semibold text-ink-500" x-text="t('role_' + (user ? user.role : 'owner'))"></p></div>
+            </div>
+            <ul class="mt-6 grid gap-2.5 sm:grid-cols-2">
+              <template x-for="p in permissions()" :key="p">
+                <li class="flex items-start gap-3 rounded-xl bg-ink-50 p-3.5 text-sm font-semibold text-ink-700">
+                  <span class="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700"><svg class="ic h-3 w-3" style="stroke-width:3" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('check')"/></svg></span>
+                  <span x-text="t(permKey(p))"></span>
+                </li>
+              </template>
+            </ul>
+          </section>
+        </template>
+
+
+
+        <!-- Employee & Payroll -->
+        <template x-if="page === 'employees'">
+          <div class="hr animate-rise">
+            <header class="hr-head">
+              <div><h1 class="h-page" x-text="t('hr_title')"></h1><p class="sub" x-text="t('hr_sub')"></p></div>
+              <div class="hr-actions">
+                <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('hr_month')"></span><input class="hr-input" x-datepicker="dpMonth($data,'payMonth',setPayMonth)"></label>
+                <button type="button" class="btn-primary hr-btn" @click="openEmployee()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('plus')"/></svg><span x-text="t('hr_add')"></span></button>
+              </div>
+            </header>
+
+            <dl class="hr-kpis" x-data="{ s: {} }" x-effect="s = payrollStats()">
+              <div class="hr-kpi"><dt x-text="t('hr_kpi_staff')"></dt><dd x-text="n(s.staff)"></dd></div>
+              <div class="hr-kpi"><dt x-text="t('hr_kpi_payroll')"></dt><dd x-text="taka(s.payroll)"></dd><small x-text="monthLabel(payMonth)"></small></div>
+              <div class="hr-kpi"><dt x-text="t('hr_kpi_paid')"></dt><dd x-text="taka(s.paidAmt)"></dd><small x-text="t('hr_paid_n',{n:n(s.paidCount),m:n(s.staff)})"></small></div>
+              <div class="hr-kpi" :class="s.advance>0 && 'warn'"><dt x-text="t('hr_kpi_advance')"></dt><dd x-text="taka(s.advance)"></dd></div>
+            </dl>
+
+            <div class="hr-grid" :class="selectedEmployee && 'has-panel'">
+              <!-- Directory -->
+              <section class="hr-card">
+                <div class="hr-bar">
+                  <div class="hr-search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('search')"/></svg><input class="hr-input" :placeholder="t('hr_search')" x-model="query"></div>
+                  <div class="hr-seg" role="group">
+                    <template x-for="f in ['all','unpaid','paid']" :key="f"><button type="button" :class="empFilter===f && 'on'" @click="empFilter=f" x-text="t('hr_f_'+f)"></button></template>
+                  </div>
+                  <span class="hr-count" x-text="n(employeeRows().length)+' / '+n(emps().length)"></span>
+                </div>
+                <div class="hr-scroll">
+                  <table class="hr-table">
+                    <thead><tr>
+                      <th x-text="t('hr_c_emp')"></th><th class="hr-hide-sm" x-text="t('hr_c_role')"></th><th class="hr-joined hr-hide-sm" x-text="t('hr_c_joined')"></th>
+                      <th class="r" x-text="t('hr_c_base')"></th><th class="r hr-hide-sm" x-text="t('hr_c_adv')"></th><th x-text="t('hr_c_status')"></th><th class="hr-hide-sm"></th>
+                    </tr></thead>
+                    <tbody>
+                      <template x-for="e in employeeRows()" :key="e.id">
+                        <tr :class="selectedEmployee===e.id && 'sel'" @click="selectEmployee(e.id)">
+                          <td><div class="hr-person" :class="e.active===false && 'dim'"><span class="hr-av" x-text="initials(loc(e,'name','nameBn'))"></span><div><div class="hr-name" x-text="loc(e,'name','nameBn')"></div><div class="hr-meta" x-text="e.phone||'—'"></div></div></div></td>
+                          <td class="hr-hide-sm"><div class="hr-name" style="font-weight:600" x-text="e.designation||e.role||'—'"></div><div class="hr-meta" x-text="e.designation?e.role:''"></div></td>
+                          <td class="hr-joined hr-hide-sm" x-text="date(e.joiningDate)"></td>
+                          <td class="r" style="font-weight:700" x-text="taka(e.baseSalary)"></td>
+                          <td class="r hr-hide-sm" :class="employeeOutstanding(e.id)>0 && 'hr-warn-text'" x-text="employeeOutstanding(e.id)>0 ? taka(employeeOutstanding(e.id)) : '—'"></td>
+                          <td>
+                            <span class="hr-tag off" x-show="e.active===false" x-text="t('hr_inactive')"></span>
+                            <span class="hr-tag ok" x-show="e.active!==false && employeePayout(e.id)" x-text="t('hr_paid')"></span>
+                            <span class="hr-tag warn" x-show="e.active!==false && !employeePayout(e.id)" x-text="t('hr_unpaid')"></span>
+                          </td>
+                          <td class="hr-hide-sm"><div class="hr-act">
+                            <button type="button" class="hr-pay" x-show="e.active!==false && !employeePayout(e.id)" @click.stop="selectEmployee(e.id,'salary')" x-text="t('hr_pay')"></button>
+                            <button type="button" class="hr-ibtn" :aria-label="t('edit')" :title="t('edit')" @click.stop="openEmployee(e)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button>
+                          </div></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                  <p class="hr-empty" x-show="emps().length===0" x-text="t('hr_empty')"></p>
+                  <p class="hr-empty" x-show="emps().length>0 && employeeRows().length===0" x-text="t('hr_no_match')"></p>
+                </div>
+              </section>
+
+              <!-- Detail panel -->
+              <template x-if="selEmp()">
+                <aside class="hr-card hr-panel">
+                  <div class="hr-ph">
+                    <span class="hr-av" x-text="initials(loc(emp(),'name','nameBn'))"></span>
+                    <div class="grow"><div class="hr-name" style="font-size:14px" x-text="loc(emp(),'name','nameBn')"></div><div class="hr-meta" x-text="[emp().designation||emp().role, emp().phone].filter(Boolean).join(' · ')"></div></div>
+                    <button type="button" class="hr-ibtn" :aria-label="t('edit')" :title="t('edit')" @click="openEmployee(selEmp())"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button>
+                    <button type="button" class="hr-ibtn" :aria-label="t('close')" @click="closeEmployee()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button>
+                  </div>
+                  <div class="hr-stats">
+                    <div><span x-text="t('hr_base')"></span><b x-text="taka(emp().baseSalary)"></b></div>
+                    <div><span x-text="t('hr_c_adv')"></span><b :class="employeeOutstanding(emp().id)>0 && 'hr-warn-text'" x-text="taka(employeeOutstanding(emp().id))"></b></div>
+                    <div><span x-text="monthLabel(payMonth)"></span><b x-text="employeePayout(emp().id) ? t('hr_paid') : t('hr_unpaid')"></b></div>
+                  </div>
+                  <div class="hr-tabs" role="tablist">
+                    <template x-for="tb in ['salary','advance','history']" :key="tb"><button type="button" role="tab" :class="empTab===tb && 'on'" @click="empTab=tb" x-text="t('hr_tab_'+tb)"></button></template>
+                  </div>
+
+                  <!-- Salary -->
+                  <div class="hr-body" x-show="empTab==='salary'">
+                    <div class="hr-2">
+                      <div><span class="hr-lbl" x-text="t('hr_month')"></span><input class="hr-input" x-datepicker="dpMonth(payrollForm,'month')"></div>
+                      <div><span class="hr-lbl" x-text="t('hr_pay_date')"></span><input class="hr-input" x-datepicker="dpField(payrollForm,'date')"></div>
+                      <div><span class="hr-lbl"><span x-text="t('hr_adv_ded')"></span> (৳)</span><input class="hr-input num" type="number" min="0" :max="employeeOutstanding(emp().id)" x-model.number="payrollForm.advanceDeduction"></div>
+                      <div><span class="hr-lbl" x-text="t('method')"></span><select x-select2="s2Pay(payrollForm)"></select></div>
+                    </div>
+                    <div>
+                      <div class="hr-sec"><b x-text="t('hr_other_ded')"></b><button type="button" class="hr-link" @click="addPayrollDeduction()">＋ <span x-text="t('hr_add_line')"></span></button></div>
+                      <div style="display:grid;gap:6px;margin-top:6px">
+                        <template x-for="(d,i) in payrollForm.customDeductions" :key="i"><div class="hr-row"><input class="hr-input" :placeholder="t('hr_reason')" x-model="d.reason"><input class="hr-input num" type="number" min="0" placeholder="৳" x-model.number="d.amount"><button type="button" class="hr-ibtn" @click="payrollForm.customDeductions.splice(i,1)" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div></template>
+                      </div>
+                    </div>
+                    <div class="hr-sum">
+                      <div><span x-text="t('hr_base')"></span><span x-text="taka(emp().baseSalary)"></span></div>
+                      <div><span x-text="t('hr_ded_total')"></span><span x-text="'− '+taka(payrollDeductions())"></span></div>
+                      <div class="net"><span x-text="t('hr_net')"></span><span x-text="taka(payrollNet())"></span></div>
+                    </div>
+                    <p class="hr-note warn" x-show="payrollError()==='hr_already_paid'" x-text="t('hr_already_paid')"></p>
+                    <p class="hr-note bad" x-show="payrollError()==='hr_over_ded'" x-text="t('hr_over_ded')"></p>
+                    <div><span class="hr-lbl" x-text="t('hr_note')"></span><input class="hr-input" x-model="payrollForm.note"></div>
+                    <button type="button" class="btn-primary hr-btn" style="width:100%" :disabled="!!payrollError()" @click="savePayroll()" x-text="t('hr_record_payout')"></button>
+                  </div>
+
+                  <!-- Advance -->
+                  <div class="hr-body" x-show="empTab==='advance'">
+                    <div class="hr-2">
+                      <div><span class="hr-lbl" x-text="t('hr_pay_date')"></span><input class="hr-input" x-datepicker="dpField(advanceForm,'date')"></div>
+                      <div><span class="hr-lbl"><span x-text="t('hr_adv_amount')"></span> (৳)</span><input class="hr-input num" type="number" min=".01" step=".01" x-model.number="advanceForm.amount"></div>
+                      <div><span class="hr-lbl" x-text="t('method')"></span><select x-select2="s2Pay(advanceForm)"></select></div>
+                      <div><span class="hr-lbl" x-text="t('hr_note')"></span><input class="hr-input" x-model="advanceForm.note"></div>
+                    </div>
+                    <button type="button" class="btn-primary hr-btn" style="width:100%" :disabled="!(Number(advanceForm.amount)>0)" @click="saveAdvance()" x-text="t('hr_record_adv')"></button>
+                  </div>
+
+                  <!-- History -->
+                  <div class="hr-hist" x-show="empTab==='history'">
+                    <table class="hr-table">
+                      <thead><tr><th x-text="t('hr_h_date')"></th><th x-text="t('hr_h_type')"></th><th class="r" x-text="t('hr_h_amount')"></th></tr></thead>
+                      <tbody>
+                        <template x-for="r in employeeHistory(emp().id)" :key="r.id">
+                          <tr><td x-text="date(r.date)"></td>
+                            <td><span class="hr-tag" :class="r.kind==='salary'?'sal':'adv'" x-text="r.kind==='salary' ? t('hr_t_salary')+' · '+monthLabel(r.month) : t('hr_t_advance')"></span><div class="hr-meta" style="margin-top:2px" x-text="[t('pm_'+r.method)].concat(r.extra, r.note?[r.note]:[]).join(' · ')"></div></td>
+                            <td class="r" style="font-weight:700" x-text="taka(r.amount)"></td></tr>
+                        </template>
+                      </tbody>
+                    </table>
+                    <p class="hr-empty" x-show="employeeHistory(emp().id).length===0" x-text="t('hr_no_hist')"></p>
+                  </div>
+                </aside>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- Utilities & Depreciation -->
+        <template x-if="page === 'accounts'">
+          <div class="hr animate-rise" x-init="loadAccountMonth()">
+            <header class="hr-head">
+              <div><h1 class="h-page" x-text="t('ut_title')"></h1><p class="sub" x-text="t('ut_sub')"></p></div>
+              <div class="hr-actions">
+                <span class="hr-tag" :class="accountData.closed ? 'off' : 'ok'" x-text="accountData.closed ? t('ut_closed') : t('ut_open')"></span>
+                <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('ut_month')"></span><input class="hr-input" x-datepicker="dpMonth($data,'accountMonth',(v)=>setAccountMonth(v))"></label>
+                <button type="button" class="btn-primary hr-btn" :disabled="accountData.closed" @click="accAdd()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('plus')"/></svg><span x-text="accTab==='costs'?t('ut_add_cost'):accTab==='rec'?t('ut_add_rec'):accTab==='assets'?t('ut_add_asset'):t('ut_add_dep')"></span></button>
+              </div>
+            </header>
+
+            <dl class="hr-kpis">
+              <div class="hr-kpi"><dt x-text="t('ut_kpi_util')"></dt><dd x-text="taka(accountTotals().utilities)"></dd><small x-text="monthLabel(accountMonth)"></small></div>
+              <div class="hr-kpi"><dt x-text="t('ut_kpi_dep')"></dt><dd x-text="taka(accountTotals().depreciation)"></dd><small x-text="monthLabel(accountMonth)"></small></div>
+              <div class="hr-kpi"><dt x-text="t('ut_kpi_rec')"></dt><dd x-text="taka(accStats().tplTotal)"></dd><small x-text="t('ut_items',{n:n(accStats().tplCount)})+' · '+t('ut_per_month')"></small></div>
+              <div class="hr-kpi"><dt x-text="t('ut_kpi_assets')"></dt><dd x-text="taka(accStats().assetCost)"></dd><small x-text="t('ut_items',{n:n(accStats().assetCount)})"></small></div>
+            </dl>
+
+            <p class="hr-note warn" style="margin-bottom:12px" x-show="accountData.closed" x-text="t('ut_closed_note')"></p>
+
+            <section class="hr-card hr-static">
+              <div class="hr-tabs" role="tablist" style="padding:0 10px">
+                <template x-for="tb in ['costs','rec','assets','dep']" :key="tb"><button type="button" role="tab" :class="accTab===tb && 'on'" @click="accTab=tb" x-text="t('ut_tab_'+tb)"></button></template>
+              </div>
+
+              <!-- Monthly costs -->
+              <div class="hr-scroll" x-show="accTab==='costs'">
+                <table class="hr-table"><thead><tr><th x-text="t('ut_c_cost')"></th><th class="hr-hide-sm" x-text="t('ut_c_date')"></th><th class="hr-hide-sm" x-text="t('ut_c_type')"></th><th class="hr-hide-sm" x-text="t('ut_c_method')"></th><th class="r" x-text="t('ut_c_amount')"></th><th></th></tr></thead>
+                  <tbody>
+                    <template x-for="u in accountData.utilities" :key="u.id"><tr>
+                      <td><div class="hr-name" x-text="loc(u,'name','nameBn')"></div><div class="hr-meta" x-show="u.note" x-text="u.note"></div></td>
+                      <td class="hr-hide-sm" x-text="date(u.date)"></td>
+                      <td class="hr-hide-sm"><span class="hr-tag" :class="u.kind==='recurring'?'sal':u.kind==='variable'?'adv':'off'" x-text="t('ut_k_'+u.kind)"></span></td>
+                      <td class="hr-hide-sm" x-text="t('pm_'+u.method)"></td>
+                      <td class="r" style="font-weight:700" x-text="taka(u.amount)"></td>
+                      <td><div class="hr-act"><button type="button" class="hr-ibtn" :disabled="accountData.closed" :aria-label="t('edit')" @click="openUtilityCost(u)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button></div></td>
+                    </tr></template>
+                    <tr class="hr-total" x-show="accountData.utilities.length"><td colspan="4" class="hr-hide-sm" x-text="t('ut_total')"></td><td class="r" x-text="taka(accountTotals().utilities)"></td><td></td></tr>
+                  </tbody></table>
+                <p class="hr-empty" x-show="!accountData.utilities.length" x-text="t('ut_empty_cost')"></p>
+              </div>
+
+              <!-- Utilities (entities) -->
+              <div class="hr-scroll" x-show="accTab==='rec'">
+                <p class="hr-meta" style="padding:8px 12px 0" x-text="t('ut_rec_hint')"></p>
+                <table class="hr-table"><thead><tr><th x-text="t('ut_c_utility')"></th><th x-text="t('ut_c_type')"></th><th class="hr-hide-sm" x-text="t('ut_c_when')"></th><th class="r" x-text="t('ut_c_default')"></th><th x-text="t('ut_c_status')"></th><th></th></tr></thead>
+                  <tbody><template x-for="u in accountData.templates" :key="u.id"><tr>
+                    <td><div class="hr-name" x-text="loc(u,'name','nameBn')"></div><div class="hr-meta" x-show="u.description" x-text="u.description"></div></td>
+                    <td><span class="hr-tag" :class="utType(u)==='fixed'?'sal':'adv'" x-text="t('ut_tag_'+utType(u))"></span></td>
+                    <td class="hr-hide-sm hr-meta" x-text="utType(u)==='fixed' ? t('ut_auto',{m:monthLabel(u.startMonth||String(u.createdAt||'').slice(0,7))}) : t('ut_manual')"></td>
+                    <td class="r" style="font-weight:700" x-text="Number(u.amount)>0 ? taka(u.amount) : '—'"></td>
+                    <td><span class="hr-tag" :class="u.active!==false?'ok':'off'" x-text="u.active!==false?t('ut_active'):t('ut_paused')"></span></td>
+                    <td><div class="hr-act"><button type="button" class="hr-ibtn" :disabled="accountData.closed" :aria-label="t('edit')" @click="openUtilityTemplate(u)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button></div></td>
+                  </tr></template></tbody></table>
+                <p class="hr-empty" x-show="!accountData.templates.length" x-text="t('ut_empty_rec')"></p>
+              </div>
+
+              <!-- Assets -->
+              <div class="hr-scroll" x-show="accTab==='assets'">
+                <table class="hr-table"><thead><tr><th x-text="t('ut_c_asset')"></th><th class="hr-hide-sm" x-text="t('ut_c_bought')"></th><th class="r" x-text="t('ut_c_cost_amt')"></th><th class="r" x-text="t('ut_c_dep')"></th><th></th></tr></thead>
+                  <tbody><template x-for="a in accountData.assets" :key="a.id"><tr>
+                    <td><div class="hr-name" x-text="loc(a,'name','nameBn')"></div><div class="hr-meta" x-show="a.active===false" x-text="t('ut_paused')"></div></td>
+                    <td class="hr-hide-sm" x-text="date(a.purchaseDate)"></td>
+                    <td class="r" style="font-weight:700" x-text="taka(a.purchaseCost)"></td>
+                    <td class="r" x-text="assetRate(a)"></td>
+                    <td><div class="hr-act"><button type="button" class="hr-ibtn" :disabled="accountData.closed" :aria-label="t('edit')" @click="openAsset(a)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button></div></td>
+                  </tr></template></tbody></table>
+                <p class="hr-empty" x-show="!accountData.assets.length" x-text="t('ut_empty_asset')"></p>
+              </div>
+
+              <!-- Depreciation entries -->
+              <div class="hr-scroll" x-show="accTab==='dep'">
+                <table class="hr-table"><thead><tr><th x-text="t('ut_c_asset')"></th><th class="hr-hide-sm" x-text="t('ut_c_date')"></th><th class="hr-hide-sm" x-text="t('ut_c_note')"></th><th class="r" x-text="t('ut_c_amount')"></th><th></th></tr></thead>
+                  <tbody>
+                    <template x-for="d in accountData.depreciation" :key="d.id"><tr>
+                      <td class="hr-name" x-text="assetName(d.assetId)"></td>
+                      <td class="hr-hide-sm" x-text="date(d.date)"></td>
+                      <td class="hr-hide-sm hr-meta" x-text="d.note||'—'"></td>
+                      <td class="r" style="font-weight:700" x-text="taka(d.amount)"></td>
+                      <td><div class="hr-act"><button type="button" class="hr-ibtn" :disabled="accountData.closed" :aria-label="t('edit')" @click="openDepreciation(d)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('edit')"/></svg></button></div></td>
+                    </tr></template>
+                    <tr class="hr-total" x-show="accountData.depreciation.length"><td colspan="3" class="hr-hide-sm" x-text="t('ut_total')"></td><td class="r" x-text="taka(accountTotals().depreciation)"></td><td></td></tr>
+                  </tbody></table>
+                <p class="hr-empty" x-show="!accountData.depreciation.length" x-text="t('ut_empty_dep')"></p>
+              </div>
+            </section>
+          </div>
+        </template>
+
+        <!-- Accounts: process first, then view Income Statement / Balance Sheet (owner) -->
+        <template x-if="page === 'monthly'">
+          <div class="hr animate-rise" x-init="loadAccountMonth(); loadAcReport()">
+            <header class="hr-head">
+              <div><h1 class="h-page" x-text="t('ma_title')"></h1><p class="sub" x-text="t('ma_sub')"></p></div>
+              <div class="hr-actions">
+                <span class="hr-tag" :class="acStatus?.processed ? 'ok' : 'warn'" x-text="acStatus?.processed ? t('ac_processed') : t('ac_not_processed')"></span>
+                <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('ut_month')"></span><input class="hr-input" x-datepicker="dpMonth($data,'accountMonth',(v)=>setAccountMonth(v))"></label>
+                <button type="button" class="btn-ghost hr-btn" x-show="acReport" @click="printAccountStatement()" x-text="t('ma_print')"></button>
+              </div>
+            </header>
+
+            <!-- step 1: process -->
+            <section class="hr-card hr-static ac-process" data-test="ac-process">
+              <div>
+                <b x-text="acStatus?.processed ? t('ac_processed_on',{d:dateTime(acStatus.processedAt),n:acBy(),c:n(acStatus.processCount)}) : t('ac_process_first')"></b>
+                <p class="hr-meta" :class="acStatus && !acStatus.canProcess && 'hr-warn-text'" x-text="acNote()"></p>
+              </div>
+              <button type="button" class="btn-primary hr-btn" data-test="ac-process-btn" :disabled="!acStatus || !acStatus.canProcess" @click="processAccounts()" x-text="acStatus?.processed ? t('ac_reprocess') : t('ac_process')"></button>
+            </section>
+
+            <!-- step 2: the two reports (only after processing) -->
+            <section class="hr-card hr-static" x-show="acReport" data-test="ac-report">
+              <div class="hr-tabs" role="tablist" style="padding:0 10px">
+                <template x-for="tb in ['income','balance']" :key="tb"><button type="button" role="tab" :data-test="'ac-tab-'+tb" :class="acTab===tb && 'on'" @click="acTab=tb" x-text="t('ac_'+tb)"></button></template>
+              </div>
+              <div class="report-screen ac-doc" id="monthly-account-print">
+                <h2 class="hr-print-title" x-text="(lang==='bn'?acReport?.company?.nameBn:acReport?.company?.nameEn)+' · '+t('ac_'+acTab)+' · '+monthLabel(accountMonth)"></h2>
+
+                <!-- Income Statement -->
+                <div x-show="acTab==='income'">
+                  <dl class="hr-kpis">
+                    <div class="hr-kpi"><dt x-text="t('ma_net_sales')"></dt><dd x-text="taka(acReport?.income.netSales)"></dd></div>
+                    <div class="hr-kpi"><dt x-text="t('ac_gross_profit')"></dt><dd x-text="taka(acReport?.income.grossProfit)"></dd></div>
+                    <div class="hr-kpi"><dt x-text="t('ac_opex')"></dt><dd x-text="taka(acReport?.income.totalExpenses)"></dd></div>
+                    <div class="hr-kpi"><dt x-text="t('ma_profit')"></dt><dd :style="'color:'+((acReport?.income.netProfit||0)>=0?'#047857':'#be123c')" x-text="taka(acReport?.income.netProfit)"></dd></div>
+                  </dl>
+                  <div class="hr-scroll"><table class="hr-table ac-table"><thead><tr><th x-text="monthLabel(accountMonth)"></th><th class="r" x-text="t('ac_amount')"></th></tr></thead><tbody>
+                    <tr><td x-text="t('ac_gross_sales')"></td><td class="r" x-text="taka(acReport?.income.grossSales)"></td></tr>
+                    <tr><td x-text="t('ac_discounts')"></td><td class="r" x-text="'− '+taka(acReport?.income.discounts)"></td></tr>
+                    <tr class="ac-sub"><td x-text="t('ma_net_sales')"></td><td class="r" x-text="taka(acReport?.income.netSales)"></td></tr>
+                    <tr><td x-text="t('ma_cogs')"></td><td class="r" x-text="'− '+taka(acReport?.income.cogs)"></td></tr>
+                    <tr class="ac-sub"><td x-text="t('ac_gross_profit')"></td><td class="r" x-text="taka(acReport?.income.grossProfit)"></td></tr>
+                    <tr class="ac-sec"><td colspan="2" x-text="t('ac_opex')"></td></tr>
+                    <tr><td x-text="t('ma_wastage')"></td><td class="r" x-text="'− '+taka(acReport?.income.wastage)"></td></tr>
+                    <tr><td x-text="t('ma_salaries')"></td><td class="r" x-text="'− '+taka(acReport?.income.salaries)"></td></tr>
+                    <tr><td x-text="t('ma_utilities')"></td><td class="r" x-text="'− '+taka(acReport?.income.utilities)"></td></tr>
+                    <tr><td x-text="t('ma_depreciation')"></td><td class="r" x-text="'− '+taka(acReport?.income.depreciation)"></td></tr>
+                    <tr class="hr-total ac-grand"><td x-text="t('ma_profit')"></td><td class="r" :style="'color:'+((acReport?.income.netProfit||0)>=0?'#047857':'#be123c')" x-text="taka(acReport?.income.netProfit)"></td></tr>
+                  </tbody></table></div>
+                </div>
+
+                <!-- Balance Sheet -->
+                <div x-show="acTab==='balance'">
+                  <p class="hr-meta" style="padding:10px 12px 0" x-text="t('ac_asat',{m:monthLabel(accountMonth)})"></p>
+                  <div class="hr-split">
+                    <div class="hr-scroll"><table class="hr-table ac-table"><thead><tr><th x-text="t('ac_assets')"></th><th class="r" x-text="t('ac_amount')"></th></tr></thead><tbody>
+                      <tr class="ac-sec"><td colspan="2" x-text="t('ac_cash')"></td></tr>
+                      <template x-for="b in acMethodRows()" :key="b.method"><tr><td x-text="t('pm_'+b.method)"></td><td class="r" :style="b.balance<0 && 'color:#be123c'" x-text="taka(b.balance)"></td></tr></template>
+                      <tr class="ac-sub"><td x-text="t('ac_total_cash')"></td><td class="r" x-text="taka(acReport?.balance.cashTotal)"></td></tr>
+                      <tr><td x-text="t('ac_receivables')"></td><td class="r" x-text="taka(acReport?.balance.receivables)"></td></tr>
+                      <tr><td x-text="t('ac_inventory')"></td><td class="r" x-text="taka(acReport?.balance.inventory)"></td></tr>
+                      <tr><td x-text="t('ac_fixed')"></td><td class="r" x-text="taka(acReport?.balance.fixedNet)"></td></tr>
+                      <tr class="hr-total ac-grand"><td x-text="t('ac_total_assets')"></td><td class="r" x-text="taka(acReport?.balance.totalAssets)"></td></tr>
+                    </tbody></table></div>
+                    <div class="hr-scroll"><table class="hr-table ac-table"><thead><tr><th x-text="t('ac_liabilities')+' & '+t('ac_equity')"></th><th class="r" x-text="t('ac_amount')"></th></tr></thead><tbody>
+                      <tr class="ac-sec"><td colspan="2" x-text="t('ac_liabilities')"></td></tr>
+                      <tr><td x-text="t('ac_payables')"></td><td class="r" x-text="taka(acReport?.balance.payables)"></td></tr>
+                      <tr class="ac-sub"><td x-text="t('ac_total_liab')"></td><td class="r" x-text="taka(acReport?.balance.totalLiabilities)"></td></tr>
+                      <tr class="ac-sec"><td colspan="2" x-text="t('ac_equity')"></td></tr>
+                      <tr><td x-text="t('ac_capital')"></td><td class="r" x-text="taka(acReport?.balance.capital)"></td></tr>
+                      <tr><td x-text="t('ac_retained')"></td><td class="r" :style="(acReport?.balance.retained||0)<0 && 'color:#be123c'" x-text="taka(acReport?.balance.retained)"></td></tr>
+                      <tr class="ac-sub"><td x-text="t('ac_total_equity')"></td><td class="r" x-text="taka(acReport?.balance.totalEquity)"></td></tr>
+                      <tr class="hr-total ac-grand"><td x-text="t('ac_total_le')"></td><td class="r" x-text="taka(acReport?.balance.totalLiabilitiesEquity)"></td></tr>
+                    </tbody></table></div>
+                  </div>
+                  <p class="hr-meta" style="padding:0 12px 12px" x-text="t('ac_bs_note')"></p>
+                </div>
+              </div>
+            </section>
+
+            <section class="hr-card hr-static ob-card" x-init="loadOpening()" data-test="ob-card">
+              <div class="hr-bar"><b x-text="t('ob_title')"></b></div>
+              <div style="padding:10px 14px">
+                <p class="hr-meta" style="margin-bottom:10px" x-text="t('ob_hint')"></p>
+                <div class="ac-fields">
+                  <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('ob_from')"></span><input class="hr-input" x-datepicker="dpMonth(obForm,'month')"></label>
+                  <template x-for="m in companyMethods()" :key="m"><label class="ac-field" style="min-width:150px"><span class="hr-lbl" x-text="t('pm_'+m)"></span><input class="hr-input" type="number" step="0.01" inputmode="decimal" :data-test="'ob-'+m" x-model.number="obForm.cash[m]"></label></template>
+                  <button type="button" class="btn-primary hr-btn" data-test="ob-save" @click="saveOpening()" x-text="t('ob_save')"></button>
+                </div>
+              </div>
+            </section>
+
+            <section class="hr-card hr-close" x-show="user?.role==='owner'">
+              <div><b x-text="t('ma_close_title')"></b><p class="hr-meta" x-text="accountData.closed && accountStatement?.closure ? t('ma_closed_on')+' '+dateTime(accountStatement.closure.closedAt) : t('ma_close_hint')"></p></div>
+              <label class="hr-check"><input type="checkbox" x-model="accountReviewed" :disabled="accountData.closed"><span x-text="t('ma_reviewed')"></span></label>
+              <button type="button" class="btn-primary hr-btn" @click="closeAccountMonth()" :disabled="accountData.closed || !accountReviewed" x-text="t('ma_close_btn')"></button>
+            </section>
+          </div>
+        </template>
+
+        <!-- Super Admin: reprocess any company's month (no time limit) -->
+        <template x-if="page === 'reprocess' && user && user.role === 'super_admin'">
+          <div class="hr animate-rise" x-init="loadArRows()">
+            <header class="hr-head">
+              <div><h1 class="h-page" x-text="t('ar_title')"></h1><p class="sub" x-text="t('ar_sub')"></p></div>
+            </header>
+            <section class="hr-card hr-static ac-process">
+              <div class="ac-fields">
+                <label class="ac-field"><span class="hr-lbl" x-text="t('company')"></span><select x-select2="s2ArCompany()"></select></label>
+                <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('ut_month')"></span><input class="hr-input" x-datepicker="dpMonth($data,'arMonth')"></label>
+              </div>
+              <button type="button" class="btn-primary hr-btn" data-test="ar-run" :disabled="!arCompanyId" @click="runArReprocess()" x-text="t('ar_run')"></button>
+            </section>
+            <section class="hr-card hr-static">
+              <div class="hr-bar"><b x-text="t('ar_history')"></b></div>
+              <div class="hr-scroll"><table class="hr-table" x-show="arRows.length"><thead><tr><th x-text="t('ut_month')"></th><th x-text="t('ac_processed')"></th><th x-text="t('ar_last_by')"></th><th class="r" x-text="t('ar_times')"></th><th class="r" x-text="t('ma_profit')"></th><th></th><th></th></tr></thead>
+                <tbody><template x-for="r in arRows" :key="r.month"><tr>
+                  <td class="hr-name" x-text="monthLabel(r.month)"></td>
+                  <td x-text="dateTime(r.processedAt)"></td>
+                  <td x-text="r.lastBy+' · '+t('role_'+r.lastRole)"></td>
+                  <td class="r" x-text="n(r.processCount)"></td>
+                  <td class="r" :style="r.netProfit<0 && 'color:#be123c'" x-text="taka(r.netProfit)"></td>
+                  <td><span class="hr-tag" :class="r.locked ? 'warn' : 'ok'" x-text="r.locked ? t('ar_past_limit') : t('ar_within')"></span></td>
+                  <td><div class="hr-act"><button type="button" class="hr-pay" @click="runArReprocess(r.month)" x-text="t('ac_reprocess')"></button></div></td>
+                </tr></template></tbody></table></div>
+              <p class="hr-empty" x-show="!arRows.length" x-text="t('ar_none')"></p>
+            </section>
+          </div>
+        </template>
+
+        <!-- Supplier directory -->
+        <template x-if="page === 'suppliers'">
+          <div class="animate-rise space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h1 class="h-page" x-text="t('supplier_directory')"></h1><p class="sub" x-text="t('app_tagline')"></p></div>
+              <button class="btn-primary" @click="openSupplier()"><span>＋</span><span x-text="t('add_supplier')"></span></button>
+            </div>
+            <section class="card-flush">
+              <div class="overflow-x-auto">
+                <table class="rtable"><thead><tr><th x-text="t('name')"></th><th x-text="t('phone')"></th><th x-text="t('opening_due')"></th><th x-text="t('outstanding')"></th><th x-text="t('actions')"></th></tr></thead>
+                <tbody><template x-for="s in data.suppliers" :key="s.id"><tr>
+                  <td :data-label="t('name')"><strong x-text="supplierName(s)"></strong><p class="text-xs text-ink-400" x-text="s.contact"></p></td>
+                  <td :data-label="t('phone')" x-text="s.phone || '—'"></td>
+                  <td class="num" :data-label="t('opening_due')" x-text="taka(s.openingDue)"></td>
+                  <td class="num font-bold" :data-label="t('outstanding')" x-text="taka(supplierBalance(s))"></td>
+                  <td :data-label="t('actions')"><div class="flex flex-wrap gap-2">
+                    <button class="btn-soft btn-sm" @click="openSupplier(s)" x-text="t('edit')"></button>
+                    <button class="btn-soft btn-sm" @click="selectedSupplier=s.id" x-text="t('supplier_ledger')"></button>
+                    <button class="btn-primary btn-sm" @click="openSupplierPayment(s)" x-text="t('record_payment')"></button>
+                  </div></td>
+                </tr></template></tbody></table>
+                <p class="p-5 text-sm text-ink-500" x-show="!data.suppliers.length" x-text="t('no_data')"></p>
+              </div>
+            </section>
+            <section class="card space-y-3" x-show="selectedSupplier">
+              <div class="flex items-center justify-between"><h2 class="h-card" x-text="t('supplier_ledger')"></h2><button class="btn-ghost btn-sm" @click="selectedSupplier=''">✕</button></div>
+              <p class="font-bold" x-text="supplierName(data.suppliers.find(x=>x.id===selectedSupplier))"></p>
+              <div class="overflow-x-auto"><table class="rtable"><thead><tr><th x-text="t('date')"></th><th x-text="t('note')"></th><th class="num" x-text="t('debit')"></th><th class="num" x-text="t('credit')"></th><th class="num" x-text="t('outstanding')"></th></tr></thead>
+              <tbody><template x-for="r in ledgerRows()" :key="r.id"><tr><td x-text="date(r.date)"></td><td x-text="r.description"></td><td class="num" x-text="taka(r.debit)"></td><td class="num" x-text="taka(r.credit)"></td><td class="num font-bold" x-text="taka(r.balance)"></td></tr></template></tbody></table></div>
+            </section>
+          </div>
+        </template>
+
+        <!-- Purchase / stock-in -->
+        <template x-if="page === 'purchases'">
+          <div class="animate-rise space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="h-page" x-text="t('nav_purchases')"></h1><p class="sub" x-text="t('stock_in_summary')"></p></div><button class="btn-primary" @click="openPurchase()">＋ <span x-text="t('new_purchase')"></span></button></div>
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <div class="card"><p class="text-sm text-ink-500" x-text="t('total')"></p><p class="text-2xl font-extrabold" x-text="taka(data.purchases.reduce((v,p)=>v+p.total,0))"></p></div>
+              <div class="card"><p class="text-sm text-ink-500" x-text="t('paid_now')"></p><p class="text-2xl font-extrabold" x-text="taka(data.purchases.reduce((v,p)=>v+p.paid,0))"></p></div>
+              <div class="card"><p class="text-sm text-ink-500" x-text="t('outstanding')"></p><p class="text-2xl font-extrabold" x-text="taka(data.suppliers.reduce((v,s)=>v+supplierBalance(s),0))"></p></div>
+            </div>
+            <section class="card-flush overflow-x-auto"><table class="rtable"><thead><tr><th x-text="t('purchase_no')"></th><th x-text="t('date')"></th><th x-text="t('name')"></th><th x-text="t('product')"></th><th class="num" x-text="t('quantity')"></th><th class="num" x-text="t('total')"></th><th class="num" x-text="t('paid_now')"></th><th class="num" x-text="t('due')"></th></tr></thead><tbody>
+              <template x-for="p in data.purchases.slice().sort((a,b)=>b.date.localeCompare(a.date))" :key="p.id"><tr>
+                <td x-text="p.number"></td><td x-text="date(p.date)"></td>
+                <td x-text="supplierName(data.suppliers.find(s=>s.id===p.supplierId))"></td>
+                <td x-text="loc(data.products.find(x=>x.id===p.productId),'nameEn','nameBn')"></td>
+                <td class="num" x-text="n(p.qty)"></td><td class="num" x-text="taka(p.total)"></td><td class="num" x-text="taka(p.paid)"></td><td class="num font-bold" x-text="taka(p.due)"></td>
+              </tr></template></tbody></table><p class="p-5 text-sm text-ink-500" x-show="!data.purchases.length" x-text="t('no_data')"></p></section>
+          </div>
+        </template>
+
+        <!-- Bulk import -->
+        <template x-if="page === 'imports'">
+          <div class="animate-rise space-y-5">
+            <div><h1 class="h-page" x-text="t('import_title_bulk')"></h1><p class="sub" x-text="t('import_help_bulk')"></p></div>
+            <section class="card space-y-4">
+              <div class="grid gap-3 md:grid-cols-3">
+                <label class="field"><span x-text="t('import_products')"></span><select class="input" x-select2="s2ImportKind()"></select></label>
+                <div class="flex items-end gap-2"><button class="btn-soft flex-1" @click="downloadTemplate(importKind)" x-text="t('csv_template')"></button><button class="btn-soft flex-1" @click="downloadExcelTemplate(importKind)" x-text="t('excel_template')"></button></div>
+                <label class="field"><span x-text="t('choose_csv')"></span><input class="input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="readImportFile($event.target.files[0])"></label>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-500"><span x-text="t('valid_rows')"></span>: <strong x-text="n(importValidCount)"></strong></p><button class="btn-primary" :disabled="!importValidCount" @click="saveImportRows()" x-text="t('save_valid_rows')"></button></div>
+              <div class="overflow-x-auto" x-show="importPreview.length"><h2 class="h-card mb-2" x-text="t('preview_rows')"></h2><table class="rtable"><thead><tr><template x-for="k in Object.keys(importPreview[0]||{})" :key="k"><th x-text="k"></th></template></tr></thead><tbody><template x-for="(r,i) in importPreview" :key="i"><tr><template x-for="k in Object.keys(r)" :key="k"><td x-text="r[k]"></td></template></tr></template></tbody></table></div>
+              <div class="rounded-xl bg-rose-50 p-3 text-sm text-rose-800" x-show="importErrors.length"><strong x-text="t('import_errors')"></strong><template x-for="e in importErrors" :key="e.line"><p x-text="'Row '+e.line+': '+e.reason"></p></template></div>
+              <p class="text-xs text-ink-500">CSV and .xlsx first-worksheet imports are supported. Customer phone format: 01XXXXXXXXX (013–019).</p>
+            </section>
+          </div>
+        </template>
+
+
+        <button type="button" class="btn-ghost w-full lg:hidden" @click="logout()"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('logout')"/></svg><span x-text="t('logout')"></span></button>
+      </main>
+    </div>
+  </template>
+
+  <!-- =============== MODAL: ROLE SWITCHER =============== -->
+  <template x-if="switcherOpen">
+    <div class="overlay" @click.self="switcherOpen = false">
+      <div class="sheet max-w-lg" role="dialog" aria-modal="true" :aria-label="t('switch_role')">
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-lg font-extrabold text-ink-900" x-text="t('switch_role')"></h2>
+          <button type="button" class="icon-btn" @click="switcherOpen = false" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button>
+        </div>
+        <template x-for="group in accountGroups()" :key="group.id">
+          <div class="mb-4">
+            <p class="mb-1.5 text-xs font-extrabold uppercase tracking-wider text-ink-400" x-text="group.company ? cname(group.company) : t('platform')"></p>
+            <template x-for="a in group.users" :key="a.id">
+              <button type="button" :data-test="'switch-' + a.id" class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-ink-50 disabled:opacity-40" :class="user && user.id === a.id && '!bg-brand-50 ring-1 ring-brand-300'" :disabled="!!a.blocked" @click="quickLogin(a.id)">
+                <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-extrabold" :class="roleTone(a.role)" x-text="initials(pname(a))"></span>
+                <span class="min-w-0 flex-1"><span class="block text-sm font-bold text-ink-900" x-text="t('role_' + a.role)"></span><span class="block truncate text-xs text-ink-500" x-text="pname(a)"></span></span>
+                <span class="badge badge-red" x-show="a.blocked === 'company_suspended'" x-text="t('st_suspended')"></span>
+                <svg class="ic h-5 w-5 text-brand-600" x-show="user && user.id === a.id" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('checkc')"/></svg>
+              </button>
+            </template>
+          </div>
+        </template>
+        <button type="button" class="btn-ghost w-full" @click="logout()"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('logout')"/></svg><span x-text="t('logout')"></span></button>
+      </div>
+    </div>
+  </template>
+
+  <!-- =============== OPERATIONAL DIALOGS (one modal layer: .overlay + .sheet, blurred backdrop) =============== -->
+  <template x-if="modal === 'supplier'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-xl" role="dialog" aria-modal="true" @submit.prevent="saveSupplierForm()">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('add_supplier')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field"><span x-text="t('name_english') + ' *'"></span><input class="input" x-model="supplierForm.nameEn"></label>
+          <label class="field"><span x-text="t('name_bangla')"></span><input class="input" x-model="supplierForm.nameBn"></label>
+          <label class="field"><span x-text="t('contact')"></span><input class="input" x-model="supplierForm.contact"></label>
+          <label class="field"><span x-text="t('phone')"></span><input class="input" x-model="supplierForm.phone" placeholder="01XXXXXXXXX"></label>
+          <label class="field sm:col-span-2"><span x-text="t('address')"></span><input class="input" x-model="supplierForm.address"></label>
+          <label class="field"><span x-text="t('opening_due')"></span><input class="input" type="number" min="0" step=".01" x-model.number="supplierForm.openingDue"></label>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'purchase'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-xl" role="dialog" aria-modal="true" @submit.prevent="savePurchaseForm()">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('purchase_entry')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="field"><span x-text="t('name')"></span><select x-select2="s2PurchaseSupplier()"></select></div>
+          <div class="field"><span x-text="t('product')"></span><select x-select2="s2PurchaseProduct()"></select></div>
+          <label class="field"><span x-text="t('quantity')"></span><input class="input" type="number" min=".001" step=".001" x-model.number="purchaseForm.qty"></label>
+          <label class="field"><span x-text="t('unit_cost')"></span><input class="input" type="number" min="0" step=".01" x-model.number="purchaseForm.unitCost"></label>
+          <label class="field"><span x-text="t('date')"></span><input class="input" x-datepicker="purchaseDateConfig()"></label>
+          <label class="field"><span x-text="t('paid_now')"></span><input class="input" type="number" min="0" step=".01" x-model.number="purchaseForm.paid"></label>
+          <div class="field"><span x-text="t('method')"></span><select x-select2="s2PaymentMethod(purchaseForm)"></select></div>
+          <label class="field"><span x-text="t('cheque_no')"></span><input class="input" x-model="purchaseForm.chequeNo"></label>
+          <label class="field"><span x-text="t('cheque_date')"></span><input class="input" x-datepicker="purchaseChequeDateConfig()"></label>
+          <label class="field sm:col-span-2"><span x-text="t('note')"></span><input class="input" x-model="purchaseForm.note"></label>
+        </div>
+        <div class="mt-4 rounded-xl bg-brand-50 p-3"><div class="flex justify-between"><span x-text="t('total')"></span><strong x-text="taka(purchaseTotal())"></strong></div><div class="flex justify-between"><span x-text="t('due')"></span><strong x-text="taka(Math.max(0,purchaseTotal()-Number(purchaseForm.paid||0)))"></strong></div></div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'supplierPayment'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveSupplierPaymentForm()">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('record_payment')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field"><span x-text="t('amount')"></span><input class="input" type="number" min=".01" step=".01" x-model.number="supplierPaymentForm.amount"></label>
+          <label class="field"><span x-text="t('date')"></span><input class="input" x-datepicker="supplierPaymentDateConfig()"></label>
+          <div class="field"><span x-text="t('method')"></span><select x-select2="s2PaymentMethod(supplierPaymentForm)"></select></div>
+          <label class="field"><span x-text="t('cheque_no')"></span><input class="input" x-model="supplierPaymentForm.chequeNo"></label>
+          <label class="field"><span x-text="t('cheque_date')"></span><input class="input" x-datepicker="supplierChequeDateConfig()"></label>
+          <label class="field"><span x-text="t('reference')"></span><input class="input" x-model="supplierPaymentForm.reference"></label>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'employee'">
+    <div class="overlay">
+      <form class="sheet hr-modal" role="dialog" aria-modal="true" @submit.prevent="saveEmployeeForm()">
+        <div class="modal-head"><h2 x-text="employeeForm.id ? t('hr_edit_emp') : t('hr_new_emp')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_name')"></span><input class="hr-input" x-model="employeeForm.name" required></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_name_bn')"></span><input class="hr-input" x-model="employeeForm.nameBn"></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_phone')"></span><input class="hr-input" inputmode="tel" x-model="employeeForm.phone"></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_join')"></span><input class="hr-input" x-datepicker="dpField(employeeForm,'joiningDate')"></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_role')"></span><input class="hr-input" x-model="employeeForm.role" :placeholder="t('hr_ph_role')"></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_desig')"></span><input class="hr-input" x-model="employeeForm.designation"></label>
+          <label class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_salary')"></span><input class="hr-input num" type="number" min="0" step=".01" x-model.number="employeeForm.baseSalary"></label>
+          <div class="field-wrap"><span class="hr-lbl" x-text="t('hr_f_method')"></span><select x-select2="s2Pay(employeeForm,'paymentMethod')"></select></div>
+          <label class="hr-check" style="grid-column:1/-1"><input type="checkbox" x-model="employeeForm.active"><span x-text="t('hr_f_active')"></span></label>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'util_template'">
+    <div class="overlay"><form class="sheet hr-modal" role="dialog" aria-modal="true" @submit.prevent="saveUtilityTemplateForm()">
+      <div class="modal-head"><h2 x-text="utilityTemplateForm.id ? t('ut_edit_rec') : t('ut_new_rec')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_name')"></span><input class="hr-input" x-model="utilityTemplateForm.name" placeholder="Rent, Electricity, Staff food…" required></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_name_bn')"></span><input class="hr-input" x-model="utilityTemplateForm.nameBn"></label>
+        <label class="field-wrap" style="grid-column:1/-1"><span class="hr-lbl" x-text="t('ut_f_desc')"></span><input class="hr-input" x-model="utilityTemplateForm.description"></label>
+        <div class="field-wrap" style="grid-column:1/-1"><span class="hr-lbl" x-text="t('ut_f_utype')"></span><select x-select2="s2UtilType()"></select></div>
+        <label class="field-wrap"><span class="hr-lbl" x-text="utilityTemplateForm.type==='fixed' ? t('ut_f_amount_fixed') : t('ut_f_amount_def')"></span><input class="hr-input num" type="number" min="0" step=".01" x-model.number="utilityTemplateForm.amount"></label>
+        <div class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_method')"></span><select x-select2="s2Pay(utilityTemplateForm)"></select></div>
+        <label class="field-wrap" x-show="utilityTemplateForm.type==='fixed'"><span class="hr-lbl" x-text="t('ut_f_start')"></span><input class="hr-input" x-datepicker="dpMonth(utilityTemplateForm,'startMonth')"></label>
+        <label class="hr-check" :style="utilityTemplateForm.type==='fixed' ? '' : 'grid-column:1/-1'"><input type="checkbox" x-model="utilityTemplateForm.active"><span x-text="t('ut_f_active')"></span></label>
+      </div>
+      <p class="error mt-3" x-show="formError" x-text="formError && t(formError)"></p>
+      <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+    </form></div>
+  </template>
+
+  <template x-if="modal === 'util_cost'">
+    <div class="overlay"><form class="sheet hr-modal" role="dialog" aria-modal="true" @submit.prevent="saveUtilityCostForm()">
+      <div class="modal-head"><h2 x-text="utilityCostForm.id ? t('ut_edit_cost') : t('ut_new_cost')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="field-wrap" style="grid-column:1/-1"><span class="hr-lbl" x-text="t('ut_f_utility')"></span><select x-select2="s2Utility()"></select></div>
+        <label class="field-wrap" style="grid-column:1/-1" x-show="utilityCostForm.templateId==='none'"><span class="hr-lbl" x-text="t('ut_f_name')"></span><input class="hr-input" x-model="utilityCostForm.name"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_amount')"></span><input class="hr-input num" type="number" min="0" step=".01" x-model.number="utilityCostForm.amount"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_date')"></span><input class="hr-input" x-datepicker="dpField(utilityCostForm,'date')"></label>
+        <div class="field-wrap" style="grid-column:1/-1"><span class="hr-lbl" x-text="t('ut_f_method')"></span><select x-select2="s2Pay(utilityCostForm)"></select></div>
+        <label class="field-wrap" style="grid-column:1/-1"><span class="hr-lbl" x-text="t('ut_f_note')"></span><input class="hr-input" :placeholder="t('ut_f_note_ph')" x-model="utilityCostForm.note"></label>
+      </div>
+      <p class="error mt-3" x-show="formError" x-text="formError && t(formError)"></p>
+      <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+    </form></div>
+  </template>
+
+  <template x-if="modal === 'asset'">
+    <div class="overlay"><form class="sheet hr-modal" role="dialog" aria-modal="true" @submit.prevent="saveAssetForm()">
+      <div class="modal-head"><h2 x-text="assetForm.id ? t('ut_edit_asset') : t('ut_new_asset')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_name')"></span><input class="hr-input" x-model="assetForm.name" required></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_name_bn')"></span><input class="hr-input" x-model="assetForm.nameBn"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_cost')"></span><input class="hr-input num" type="number" min=".01" step=".01" x-model.number="assetForm.purchaseCost"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_bought')"></span><input class="hr-input" x-datepicker="dpField(assetForm,'purchaseDate')"></label>
+        <div class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_ratemode')"></span><select x-select2="s2RateMode()"></select></div>
+        <label class="field-wrap" x-show="assetForm.rateMode==='amount'"><span class="hr-lbl" x-text="t('ut_f_monthly')"></span><input class="hr-input num" :disabled="assetForm.rateMode!=='amount'" type="number" min=".01" step=".01" x-model.number="assetForm.monthlyAmount"></label>
+        <label class="field-wrap" x-show="assetForm.rateMode==='percent'"><span class="hr-lbl" x-text="t('ut_f_percent')"></span><input class="hr-input num" :disabled="assetForm.rateMode!=='percent'" type="number" min=".01" max="100" step=".01" x-model.number="assetForm.ratePercent"></label>
+        <label class="hr-check" style="grid-column:1/-1"><input type="checkbox" x-model="assetForm.active"><span x-text="t('ut_f_active')"></span></label>
+      </div>
+      <p class="error mt-3" x-show="formError" x-text="formError && t(formError)"></p>
+      <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+    </form></div>
+  </template>
+
+  <template x-if="modal === 'depreciation'">
+    <div class="overlay"><form class="sheet hr-modal" role="dialog" aria-modal="true" @submit.prevent="saveDepreciationForm()">
+      <div class="modal-head"><h2 x-text="depreciationForm.id ? t('ut_edit_dep') : t('ut_new_dep')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_asset')"></span><select x-select2="s2Asset()"></select></div>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_date')"></span><input class="hr-input" x-datepicker="dpField(depreciationForm,'date')"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_amount')"></span><input class="hr-input num" type="number" min="0" step=".01" x-model.number="depreciationForm.amount"></label>
+        <label class="field-wrap"><span class="hr-lbl" x-text="t('ut_f_note')"></span><input class="hr-input" x-model="depreciationForm.note"></label>
+      </div>
+      <p class="error mt-3" x-show="formError" x-text="formError && t(formError)"></p>
+      <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+    </form></div>
+  </template>
+
+  <template x-if="modal === 'order'">
+    <div class="overlay">
+      <form class="sheet max-w-2xl" role="dialog" aria-modal="true" @submit.prevent="saveOrderForm()">
+        <div class="modal-head"><div><h2 class="text-xl font-extrabold text-ink-900">Create sales order</h2><p class="sub">Prices are loaded for the selected effective date.</p></div><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="block"><span class="label">Customer shop</span><select x-select2="s2OrderCustomer()"></select></div>
+          <label class="block"><span class="label">Order date</span><input class="input" x-datepicker="dpField(orderForm,'date',()=>orderForm.items.forEach((x,i)=>updateOrderPrice(i)))"></label>
+          <template x-if="orderCustomer()">
+            <div class="rounded-xl border border-ink-100 bg-ink-50 p-3 text-sm sm:col-span-2" data-testid="order-shop-due">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0"><p class="font-bold text-ink-900" x-text="loc(orderCustomer(),'shopEn','shopBn')"></p><p class="text-xs text-ink-500" x-text="[d(orderCustomer().phone), loc(orderCustomer(),'area','areaBn'), salesmanName(orderCustomer().salesmanId)].filter((v) => v && v !== '—').join(' · ')"></p></div>
+                <div class="text-right"><p class="text-xs text-ink-500" x-text="t('current_due')"></p><p class="text-lg font-extrabold" :class="Number(orderCustomer().due) > 0 ? 'text-rose-600' : 'text-ink-500'" x-text="taka(orderCustomer().due)"></p></div>
+              </div>
+              <p class="mt-2 flex justify-between border-t border-ink-200 pt-2 text-xs text-ink-600" x-show="orderForm.items.length"><span x-text="t('due_after_order')"></span><b x-text="taka((Number(orderCustomer().due) || 0) + orderTotal())"></b></p>
+            </div>
+          </template>
+        </div>
+        <div class="mt-4 flex items-center justify-between"><h3 class="h-card">Products</h3><button type="button" class="btn-soft btn-sm" @click="addOrderLine()">+ Add item</button></div>
+        <div class="mt-2 space-y-2">
+          <template x-for="(line,i) in orderForm.items" :key="i">
+            <div class="grid grid-cols-12 gap-2 rounded-xl bg-ink-50 p-3">
+              <div class="col-span-12 sm:col-span-5"><select x-select2="s2OrderProduct(line,i)"></select></div>
+              <input class="input col-span-4 sm:col-span-2" type="number" min=".01" step=".01" x-model.number="line.qty" aria-label="Quantity">
+              <input class="input col-span-5 sm:col-span-3" type="number" min="0" step=".01" x-model.number="line.price" aria-label="Unit price ৳">
+              <button type="button" class="btn-ghost col-span-3 sm:col-span-2" @click="orderForm.items.splice(i,1)">Remove</button>
+              <p class="col-span-12 text-right text-xs text-ink-500">Line total: <b x-text="taka(line.qty*line.price)"></b></p>
+            </div>
+          </template>
+        </div>
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          <div class="rounded-xl border border-ink-100 p-3"><label class="label">Discount (% or ৳)</label><div class="flex gap-2"><input class="input" type="number" min="0" step=".01" x-model.number="orderForm.discount"><div style="width:7rem;flex:none"><select x-select2="s2Unit(orderForm,'discountMode')"></select></div></div></div>
+          <div class="rounded-xl border border-ink-100 p-3"><label class="label">VAT (% or ৳)</label><div class="flex gap-2"><input class="input" type="number" min="0" step=".01" x-model.number="orderForm.vat"><div style="width:7rem;flex:none"><select x-select2="s2Unit(orderForm,'vatMode')"></select></div></div></div>
+        </div>
+        <div class="mt-4 rounded-2xl bg-ink-900 p-4 text-white"><div class="flex justify-between text-sm"><span>Subtotal</span><b x-text="taka(orderSubtotal())"></b></div><div class="mt-1 flex justify-between text-sm"><span>Discount</span><b x-text="'−'+taka(orderDiscount())"></b></div><div class="mt-1 flex justify-between text-sm"><span>VAT</span><b x-text="taka(orderVat())"></b></div><div class="mt-3 flex justify-between border-t border-white/20 pt-3 text-lg font-extrabold"><span>Order total</span><span x-text="taka(orderTotal())"></span></div></div>
+        <label class="mt-3 block"><span class="label">Note</span><textarea class="input" rows="2" x-model="orderForm.note"></textarea></label>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()">Cancel</button><button type="submit" class="btn-primary" :disabled="!orderForm.customerId || !orderForm.items.length">Save order &amp; print invoice</button></div>
+      </form>
+    </div>
+  </template>
+
+  <!-- Delivery and collection dialogs -->
+  <template x-if="modal === 'assign'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="assignOrder()">
+        <div class="modal-head"><div><h2 class="text-xl font-extrabold text-ink-900">Assign delivery man</h2><p class="sub" x-text="dispatchOrder?.number"></p></div><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <div><span class="label">Delivery Man</span><select x-select2="s2Driver()"></select></div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()">Cancel</button><button type="submit" class="btn-primary">Assign &amp; dispatch</button></div>
+      </form>
+    </div>
+  </template>
+  <template x-if="modal === 'reconcile'">
+    <div class="overlay">
+      <form class="sheet max-w-2xl" role="dialog" aria-modal="true" @submit.prevent="saveReconcile()">
+        <div class="modal-head"><div><h2 class="text-xl font-extrabold text-ink-900">Post-delivery reconciliation</h2><p class="sub" x-text="reconcileOrder?.number"></p></div><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <template x-for="(it,i) in reconcileOrder.items" :key="i"><div class="mb-4 rounded-xl border border-ink-200 p-3"><p class="font-bold" x-text="loc(data.products.find(p=>p.id===it.productId)||{},'nameEn','nameBn')"></p><p class="text-xs text-ink-500" x-text="'Ordered '+it.qty"></p><div class="mt-2 grid grid-cols-3 gap-2"><label class="text-xs">Accepted<input class="input mt-1" type="number" min="0" :max="it.qty" x-model.number="reconcileForm.lines[i].accepted"></label><label class="text-xs">Good return<input class="input mt-1" type="number" min="0" :max="it.qty" x-model.number="reconcileForm.lines[i].goodReturn"></label><label class="text-xs">Wastage<input class="input mt-1" type="number" min="0" :max="it.qty" x-model.number="reconcileForm.lines[i].wastage"></label></div></div></template>
+        <label class="label">Payment received (৳)</label><input class="input mb-3" type="number" min="0" x-model.number="reconcileForm.paid">
+        <div><span class="label">Payment method</span><select x-select2="s2Pay(reconcileForm)"></select></div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()">Cancel</button><button type="submit" class="btn-primary">Save reconciliation</button></div>
+      </form>
+    </div>
+  </template>
+  <template x-if="modal === 'collectDue'">
+    <div class="overlay">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveDue()">
+        <div class="modal-head"><div><h2 class="text-xl font-extrabold text-ink-900" x-text="t('collect_due')"></h2><p class="sub" x-text="dueCustomer ? loc(dueCustomer,'shopEn','shopBn') : ''"></p></div><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <p class="mb-3 font-extrabold text-rose-600" x-text="'Outstanding: '+taka(dueCustomer?.due||0)"></p>
+        <label class="label">Amount (৳)</label><input class="input" type="number" min=".01" step=".01" :max="dueCustomer?.due" x-model.number="dueForm.amount"><p class="error mb-3" x-show="errors.amount" x-text="errors.amount && t(errors.amount)"></p><div class="mb-3"></div>
+        <div><span class="label">Method</span><select x-select2="s2Pay(dueForm)"></select></div>
+        <label class="label mt-3">Note</label><input class="input" x-model="dueForm.note" placeholder="Optional note">
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()">Cancel</button><button type="submit" class="btn-primary">Record collection</button></div>
+      </form>
+    </div>
+  </template>
+
+  <!-- Customer / shop directory dialogs -->
+  <template x-if="modal === 'shop'">
+    <div class="overlay">
+      <form class="sheet max-w-2xl" role="dialog" aria-modal="true" @submit.prevent="saveShopForm()" novalidate>
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t(shopForm.id ? 'edit_shop' : 'add_shop')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <p class="error mb-3" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field"><span x-text="t('shop_name_en') + ' *'"></span><input class="input" maxlength="120" x-model="shopForm.shopEn"><p class="error" x-show="errors.shopEn" x-text="errors.shopEn && t(errors.shopEn)"></p></label>
+          <label class="field"><span x-text="t('shop_name_bn')"></span><input class="input" lang="bn" maxlength="120" x-model="shopForm.shopBn"></label>
+          <label class="field"><span x-text="t('proprietor')"></span><input class="input" maxlength="100" x-model="shopForm.contact"></label>
+          <label class="field"><span x-text="t('mobile') + ' *'"></span><input class="input" type="tel" inputmode="tel" maxlength="20" placeholder="01XXXXXXXXX" x-model="shopForm.phone"><p class="mt-1.5 text-xs text-ink-500" x-text="t('mobile_hint')"></p><p class="error" x-show="errors.phone" x-text="errors.phone && t(errors.phone)"></p></label>
+          <label class="field"><span x-text="t('route_address')"></span><input class="input" maxlength="120" x-model="shopForm.area"></label>
+          <label class="field"><span x-text="t('route_address_bn')"></span><input class="input" lang="bn" maxlength="120" x-model="shopForm.areaBn"></label>
+          <div class="field"><span x-text="t('assigned_salesman') + ' *'"></span><select x-select2="s2ShopSalesman()"></select><p class="mt-1.5 text-xs text-ink-500" x-show="!salesmen().length" x-text="t('no_salesman')"></p><p class="error" x-show="errors.salesmanId" x-text="errors.salesmanId && t(errors.salesmanId)"></p></div>
+          <label class="field"><span x-text="t('opening_due_bal')"></span><input class="input" type="number" min="0" step=".01" x-model.number="shopForm.openingDue"><p class="mt-1.5 text-xs text-ink-500" x-show="shopForm.id" x-text="t('opening_due_help')"></p><p class="error" x-show="errors.openingDue" x-text="errors.openingDue && t(errors.openingDue)"></p></label>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+  <template x-if="modal === 'shopView' && shopView && shopLedger">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <div class="sheet max-w-2xl" role="dialog" aria-modal="true">
+        <div class="modal-head"><div><h2 class="text-xl font-extrabold text-ink-900" x-text="loc(shopView,'shopEn','shopBn')"></h2><p class="sub" x-text="[shopView.contact, d(shopView.phone)].filter(Boolean).join(' · ')"></p></div><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <dl class="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt class="text-xs font-semibold text-ink-500" x-text="t('route_address')"></dt><dd class="font-semibold text-ink-800" x-text="loc(shopView,'area','areaBn') || '—'"></dd></div>
+          <div><dt class="text-xs font-semibold text-ink-500" x-text="t('assigned_salesman')"></dt><dd class="font-semibold text-ink-800" x-text="salesmanName(shopView.salesmanId)"></dd></div>
+        </dl>
+        <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div class="rounded-2xl border border-ink-100 p-3"><p class="text-xs font-semibold text-ink-500" x-text="t('opening_due')"></p><p class="mt-1 font-extrabold text-ink-900" x-text="taka(shopLedger.opening)"></p></div>
+          <div class="rounded-2xl border border-ink-100 p-3"><p class="text-xs font-semibold text-ink-500" x-text="t('billed')"></p><p class="mt-1 font-extrabold text-ink-900" x-text="taka(shopLedger.billed)"></p></div>
+          <div class="rounded-2xl border border-ink-100 p-3"><p class="text-xs font-semibold text-ink-500" x-text="t('collected')"></p><p class="mt-1 font-extrabold text-emerald-600" x-text="taka(shopLedger.collected)"></p></div>
+          <div class="rounded-2xl bg-ink-900 p-3 text-white"><p class="text-xs font-semibold text-white/70" x-text="t('current_due')"></p><p class="mt-1 font-extrabold" x-text="taka(shopLedger.due)"></p></div>
+        </div>
+        <h3 class="h-card mt-5" x-text="t('shop_ledger')"></h3>
+        <div class="mt-2 max-h-72 overflow-auto rounded-xl border border-ink-100">
+          <table class="w-full text-sm">
+            <thead class="sticky top-0 bg-ink-50 text-left text-xs text-ink-500"><tr><th class="p-2" x-text="t('date')"></th><th class="p-2" x-text="t('note')"></th><th class="p-2 text-right" x-text="t('billed')"></th><th class="p-2 text-right" x-text="t('collected')"></th><th class="p-2 text-right" x-text="t('balance')"></th></tr></thead>
+            <tbody class="divide-y divide-ink-100">
+              <tr><td class="p-2 text-ink-500">—</td><td class="p-2 font-semibold" x-text="t('ledger_opening')"></td><td class="p-2"></td><td class="p-2"></td><td class="p-2 text-right font-semibold" x-text="taka(shopLedger.opening)"></td></tr>
+              <template x-for="r in shopLedger.rows" :key="r.id">
+                <tr><td class="p-2 whitespace-nowrap text-ink-500" x-text="date(r.date)"></td><td class="p-2" x-text="ledgerLabel(r)"></td><td class="p-2 text-right" x-text="r.debit ? taka(r.debit) : ''"></td><td class="p-2 text-right text-emerald-600" x-text="r.credit ? taka(r.credit) : ''"></td><td class="p-2 text-right font-semibold" x-text="taka(r.balance)"></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('close')"></button><button type="button" class="btn-soft" x-show="canManageShops()" @click="openShop(shopView)" x-text="t('edit')"></button><button type="button" class="btn-primary" x-show="canManageShops() && shopLedger.due > 0" @click="openDue(shopView)" x-text="t('collect_due')"></button></div>
+      </div>
+    </div>
+  </template>
+
+  <!-- =============== MODAL: COMPANY CREATE / EDIT =============== -->
+<template x-if="modal === 'company'">
+    <div class="overlay">
+      <form class="sheet max-w-2xl" role="dialog" aria-modal="true" @submit.prevent="saveCompany()" novalidate>
+        <div class="mb-5 flex items-center gap-3">
+          <span class="grid h-11 w-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('building')"/></svg></span>
+          <h2 class="flex-1 text-xl font-extrabold text-ink-900" x-text="t(editingId ? 'edit_company' : 'add_company')"></h2>
+          <button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="flex items-center gap-4 rounded-2xl bg-ink-50 p-4 sm:col-span-2">
+            <template x-if="form.logo"><img :src="form.logo" alt="" class="h-20 w-20 rounded-2xl border border-ink-100 bg-white object-contain" data-test="logo-preview"></template>
+            <template x-if="!form.logo"><span class="grid h-20 w-20 shrink-0 place-items-center rounded-2xl border-2 border-dashed border-ink-300 bg-white text-sm font-semibold text-ink-400" x-text="t('logo')"></span></template>
+            <div>
+              <div class="flex flex-wrap gap-2">
+                <label class="btn-ghost btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-brand-500"><svg class="ic h-4 w-4" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('upload')"/></svg><span x-text="t('upload_logo')"></span><input type="file" data-test="logo-file" class="sr-only" accept="image/png,image/jpeg,image/webp" @change="pickLogo($event)"></label>
+                <button type="button" class="btn-ghost btn-sm" x-show="form.logo" @click="form.logo = ''" x-text="t('remove_logo')"></button>
+              </div>
+              <p class="mt-2 text-xs text-ink-500" x-text="t('logo_help')"></p>
+              <p class="error" x-show="errors.logo" x-text="errors.logo && t(errors.logo)"></p>
+            </div>
+          </div>
+
+          <div><label class="label" for="f-nameEn" x-text="t('name_en')"></label><input id="f-nameEn" class="input" maxlength="100" x-model="form.nameEn"><p class="error" x-show="errors.nameEn" x-text="errors.nameEn && t(errors.nameEn)"></p></div>
+          <div><label class="label" for="f-nameBn" x-text="t('name_bn')"></label><input id="f-nameBn" class="input" maxlength="100" lang="bn" x-model="form.nameBn"><p class="error" x-show="errors.nameBn" x-text="errors.nameBn && t(errors.nameBn)"></p></div>
+          <div><label class="label" for="f-code" x-text="t('company_code')"></label><input id="f-code" class="input uppercase" maxlength="8" x-model="form.code"><p class="mt-1.5 text-xs text-ink-500" x-text="t('code_help')"></p><p class="error" x-show="errors.code" x-text="errors.code && t(errors.code)"></p></div>
+          <div><label class="label" for="f-phone" x-text="t('contact_phone')"></label><input id="f-phone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="01XXXXXXXXX" x-model="form.phone"><p class="error" x-show="errors.phone" x-text="errors.phone && t(errors.phone)"></p></div>
+          <div><label class="label" for="f-address" x-text="t('address_en')"></label><textarea id="f-address" class="input" rows="2" maxlength="250" x-model="form.address"></textarea><p class="error" x-show="errors.address" x-text="errors.address && t(errors.address)"></p></div>
+          <div><label class="label" for="f-addressBn"><span x-text="t('address_bn')"></span> <span class="font-normal text-ink-400" x-text="'(' + t('optional') + ')'"></span></label><textarea id="f-addressBn" class="input" rows="2" maxlength="250" lang="bn" x-model="form.addressBn"></textarea></div>
+          <div class="sm:col-span-2"><label class="label" for="f-email"><span x-text="t('email')"></span> <span class="font-normal text-ink-400" x-text="'(' + t('optional') + ')'"></span></label><input id="f-email" class="input" type="email" maxlength="120" x-model="form.email"><p class="error" x-show="errors.email" x-text="errors.email && t(errors.email)"></p></div>
+
+          <fieldset class="sm:col-span-2">
+            <legend class="label" x-text="t('print_language')"></legend>
+            <div class="grid grid-cols-3 gap-1 rounded-xl bg-ink-100 p-1">
+              <template x-for="l in printLanguages" :key="l">
+                <label class="flex min-h-[40px] cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-bold transition focus-within:ring-2 focus-within:ring-brand-500" :class="form.printLanguage === l ? 'bg-white text-brand-800 shadow-sm' : 'text-ink-500 hover:text-ink-800'">
+                  <input type="radio" name="printLanguage" class="sr-only" :value="l" x-model="form.printLanguage"><span x-text="t('print_' + l)"></span>
+                </label>
+              </template>
+            </div>
+          </fieldset>
+
+          <div class="sm:col-span-2">
+            <label class="label" x-text="t('payment_methods')"></label>
+            <select multiple x-select2="s2Payments()"></select>
+            <p class="error" x-show="errors.paymentMethods" x-text="errors.paymentMethods && t(errors.paymentMethods)"></p>
+          </div>
+        </div>
+        <p class="error mt-3" role="alert" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="mt-6 flex justify-end gap-2">
+          <button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button>
+          <button type="submit" data-test="save-company" class="btn-primary min-w-[120px]" x-text="t('save')"></button>
+        </div>
+      </form>
+    </div>
+  </template>
+
+  <!-- =============== MODAL: OWNER ACCOUNT =============== -->
+  <template x-if="modal === 'owner'">
+    <div class="overlay">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveOwner()" novalidate>
+        <div class="mb-5 flex items-center gap-3">
+          <span class="grid h-11 w-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('key')"/></svg></span>
+          <div class="min-w-0 flex-1"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('owner_title')"></h2><p class="truncate text-sm text-ink-500" x-text="cname(ownerCompany)"></p></div>
+          <button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button>
+        </div>
+        <div class="mb-5 flex gap-1 rounded-xl bg-ink-100 p-1">
+          <template x-for="m in (currentOwner ? ['edit', 'new', 'existing'] : ['new', 'existing'])" :key="m">
+            <button type="button" :data-test="'owner-mode-' + m" class="min-h-[38px] flex-1 rounded-lg px-2 text-[13px] font-bold transition" :class="ownerForm.mode === m ? 'bg-white text-brand-800 shadow-sm' : 'text-ink-500 hover:text-ink-800'" @click="setOwnerMode(m)" x-text="t('mode_' + m)"></button>
+          </template>
+        </div>
+
+        <div class="space-y-4">
+          <template x-if="ownerForm.mode !== 'existing'">
+            <div class="space-y-4">
+              <div><label class="label" for="o-name" x-text="t('owner_name')"></label><input id="o-name" class="input" maxlength="80" x-model="ownerForm.name"><p class="error" x-show="errors.name" x-text="errors.name && t(errors.name)"></p></div>
+              <div><label class="label" for="o-nameBn"><span x-text="t('owner_name_bn')"></span> <span class="font-normal text-ink-400" x-text="'(' + t('optional') + ')'"></span></label><input id="o-nameBn" class="input" maxlength="80" lang="bn" x-model="ownerForm.nameBn"></div>
+              <div><label class="label" for="o-phone" x-text="t('login_phone')"></label><input id="o-phone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="01XXXXXXXXX" x-model="ownerForm.phone"><p class="error" x-show="errors.phone" x-text="errors.phone && t(errors.phone)"></p></div>
+            </div>
+          </template>
+          <template x-if="ownerForm.mode === 'existing'">
+            <div>
+              <label class="label" x-text="t('select_user')"></label>
+              <select x-select2="s2OwnerUser()"></select>
+              <p class="mt-1.5 text-sm font-medium text-amber-700" x-show="!eligibleUsers().length" x-text="t('no_eligible')"></p>
+              <p class="error" x-show="errors.userId" x-text="errors.userId && t(errors.userId)"></p>
+            </div>
+          </template>
+          <div>
+            <label class="label" for="o-pass" x-text="t('password')"></label>
+            <input id="o-pass" class="input" type="password" autocomplete="new-password" maxlength="100" x-model="ownerForm.password">
+            <p class="mt-1.5 text-xs text-ink-500" x-show="ownerForm.mode !== 'new'" x-text="t('keep_password')"></p>
+            <p class="error" x-show="errors.password" x-text="errors.password && t(errors.password)"></p>
+          </div>
+          <p class="rounded-xl bg-amber-50 p-3.5 text-sm font-medium text-amber-800 ring-1 ring-amber-200" x-show="currentOwner && ownerForm.mode !== 'edit'" x-text="currentOwner && t('replace_owner_warn', { name: pname(currentOwner) })"></p>
+        </div>
+        <p class="error mt-3" role="alert" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="mt-6 flex justify-end gap-2">
+          <button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button>
+          <button type="submit" data-test="save-owner" class="btn-primary min-w-[120px]" x-text="t('save')"></button>
+        </div>
+      </form>
+    </div>
+  </template>
+
+  <!-- =============== MODAL: SUSPEND / DELETE CONFIRMATION =============== -->
+  <template x-if="modal === 'confirm'">
+    <div class="overlay" @click.self="closeModal()">
+      <div class="sheet max-w-md" role="alertdialog" aria-modal="true">
+        <span class="mb-4 grid h-14 w-14 place-items-center rounded-2xl" :class="confirm.type === 'delete' ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-600'"><svg class="ic h-7 w-7" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(confirm.type === 'delete' ? 'trash' : 'pause')"/></svg></span>
+        <h2 class="mb-2 text-xl font-extrabold" :class="confirm.type === 'delete' ? 'text-rose-700' : 'text-ink-900'" x-text="t(confirm.type + '_title')"></h2>
+        <p class="text-ink-600" x-text="t(confirm.type + '_body', { name: cname(confirm.company), users: n(confirm.company.userCount), products: n(confirm.company.counts.products), customers: n(confirm.company.counts.customers), orders: n(confirm.company.counts.orders), payments: n(confirm.company.counts.payments) })"></p>
+        <template x-if="confirm.type === 'delete'">
+          <div class="mt-4 space-y-4">
+            <button type="button" class="btn-ghost w-full" @click="exportCompany(confirm.company.id)"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('download')"/></svg><span x-text="t('download_first')"></span></button>
+            <div>
+              <label class="label" for="confirm-code" x-text="t('type_to_confirm', { code: confirm.company.code })"></label>
+              <input id="confirm-code" class="input uppercase" autocomplete="off" x-model="confirm.typed">
+            </div>
+          </div>
+        </template>
+        <div class="mt-6 flex justify-end gap-2">
+          <button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button>
+          <button type="button" data-test="confirm-yes" class="btn-danger" :disabled="!confirmReady()" @click="runConfirm()" x-text="t(confirm.type === 'delete' ? 'delete' : 'suspend')"></button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- =============== TOASTS =============== -->
+  <div class="pointer-events-none fixed inset-x-0 bottom-24 z-[100] flex flex-col items-center gap-2 px-4 lg:bottom-6" aria-live="polite">
+    <template x-for="x in toasts" :key="x.id">
+      <p class="flex animate-rise items-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-lift" :class="x.type === 'error' ? 'bg-rose-600' : 'bg-ink-900'">
+        <svg class="ic h-[18px] w-[18px]" :class="x.type === 'error' ? '' : 'text-brand-300'" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(x.type === 'error' ? 'alert' : 'checkc')"/></svg>
+        <span x-text="t(x.key)"></span>
+      </p>
+    </template>
+  </div>
+</div>
+
+<style>
+@media print {
+  @page { size: landscape; margin: 12mm; }
+  body { background:#fff!important; color:#111!important; font-size:10pt; }
+  body * { visibility:hidden!important; }
+  .report-screen, .report-screen * { visibility:visible!important; }
+  .report-screen { position:absolute!important; inset:0!important; width:100%!important; border:0!important; box-shadow:none!important; padding:0!important; overflow:visible!important; }
+  .report-screen button, .report-screen input, .report-screen .badge { display:none!important; }
+  .report-screen table { width:100%!important; min-width:0!important; border-collapse:collapse!important; }
+  .report-screen th,.report-screen td { border:1px solid #bbb!important; padding:6px!important; color:#111!important; }
+  .report-screen thead { display:table-header-group; }
+  .report-screen tr { break-inside:avoid; }
+  .report-screen h1,.report-screen h2 { color:#111!important; }
+  nav,header,aside,.bottom-nav,.toast-container { display:none!important; }
+}
+</style>
+
+</body>
+</html>
