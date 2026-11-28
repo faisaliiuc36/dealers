@@ -42,7 +42,7 @@
 
   <!-- =============== LOGIN + QUICK LOGIN  (LIVEWIRE: Auth\Login) =============== -->
   <template x-if="ready && !fatal && !user">
-    <main class="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+    <main class="login-main grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
 
       <!-- ===== Brand / product preview panel ===== -->
       <aside class="login-bg relative hidden overflow-hidden px-12 py-10 text-white lg:flex lg:flex-col xl:px-16">
@@ -271,96 +271,97 @@
 
       <main class="mx-auto min-w-0 max-w-[1280px] space-y-5 p-4 pb-28 md:space-y-6 md:p-8 lg:pb-10">
 
-        <!-- ===== SUPER ADMIN DASHBOARD  (LIVEWIRE: SuperAdmin\Dashboard) ===== -->
+        <!-- ===== SUPER ADMIN DASHBOARD  (LIVEWIRE: SuperAdmin\Dashboard) · compact side-panel layout ===== -->
         <template x-if="page === 'dashboard' && user && overview">
-          <div class="dashboard-view dashboard-view--platform animate-rise space-y-5 md:space-y-6">
-            <div>
-              <h1 class="h-page" x-text="t('sa_title')"></h1>
-              <p class="sub mt-0.5" x-text="t('app_tagline')"></p>
-            </div>
-            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-              <template x-for="s in [['total_companies', overview.total, 'teal'], ['active_companies', overview.active, 'emerald'], ['suspended_companies', overview.suspended, 'rose'], ['company_users', overview.users, 'sky']]" :key="s[0]">
-                <div class="card flex flex-col gap-3 !p-4 sm:flex-row sm:items-center sm:gap-4">
-                  <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl" :class="toneClass(s[2])"><svg class="ic h-6 w-6" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(statIcon(s[0]))"/></svg></span>
-                  <div class="min-w-0">
-                    <p class="text-[13px] font-semibold leading-tight text-ink-500" x-text="t(s[0])"></p>
-                    <p class="text-[28px] font-extrabold leading-tight tracking-tight text-ink-900" :data-test="'stat-' + s[0]" x-text="n(s[1])"></p>
-                  </div>
-                </div>
-              </template>
-            </div>
-
-            <p class="flex items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200" x-show="overview.withoutOwner > 0">
-              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg><span x-text="t('without_owner') + ': ' + n(overview.withoutOwner)"></span>
-            </p>
-
-            <section class="card-flush">
-              <div class="flex items-center justify-between gap-3 p-5 pb-4">
-                <h2 class="h-card" x-text="t('users_by_company')"></h2>
-                <button type="button" class="btn-soft btn-sm" @click="go('companies')" x-text="t('view_all')"></button>
+          <div class="dashboard-view dash-b animate-rise">
+            <aside class="dash-panel">
+              <div>
+                <span class="dash-chip" x-text="t('role_super_admin')"></span>
+                <h1 class="dash-h1" x-text="t('sa_title')"></h1>
+                <p class="dash-date"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg><span x-text="todayLabel()"></span></p>
               </div>
-              <p class="px-5 pb-6 text-ink-500" x-show="!companies.length" x-text="t('no_data')"></p>
-              <table class="rtable" x-show="companies.length">
-                <thead><tr>
-                  <th x-text="t('company')"></th>
-                  <template x-for="r in companyRoles" :key="r"><th class="num" x-text="t('role_' + r)"></th></template>
-                  <th class="num" x-text="t('total')"></th><th x-text="t('status')"></th>
-                </tr></thead>
-                <tbody>
-                  <template x-for="c in companies" :key="c.id">
-                    <tr>
-                      <td :data-label="t('company')">
-                        <div class="flex items-center gap-3">
-                          <template x-if="c.logo"><img :src="c.logo" alt="" class="h-9 w-9 rounded-xl border border-ink-100 object-contain"></template>
-                          <template x-if="!c.logo"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-xs font-extrabold text-brand-700" x-text="initials(c.nameEn)"></span></template>
-                          <div class="min-w-0"><p class="font-bold text-ink-900" x-text="cname(c)"></p><p class="text-xs text-ink-400" x-text="c.code"></p></div>
-                        </div>
-                      </td>
-                      <td class="num" :data-label="t('role_owner')" x-text="n(c.roles.owner)"></td>
-                      <td class="num" :data-label="t('role_operator')" x-text="n(c.roles.operator)"></td>
-                      <td class="num" :data-label="t('role_salesman')" x-text="n(c.roles.salesman)"></td>
-                      <td class="num" :data-label="t('role_delivery')" x-text="n(c.roles.delivery)"></td>
-                      <td class="num font-extrabold text-ink-900" :data-label="t('total')" x-text="n(c.userCount)"></td>
-                      <td :data-label="t('status')"><span class="badge" :class="badgeClass(c.status)" x-text="t('st_' + c.status)"></span></td>
-                    </tr>
-                  </template>
-                </tbody>
-              </table>
-            </section>
+              <div class="dash-kpis">
+                <template x-for="s in [['total_companies', overview.total, 'teal'], ['active_companies', overview.active, 'emerald'], ['suspended_companies', overview.suspended, 'rose'], ['company_users', overview.users, 'sky']]" :key="s[0]">
+                  <div class="dash-kpi" :data-tone="s[2]">
+                    <span class="dash-kpi-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(statIcon(s[0]))"/></svg></span>
+                    <div class="min-w-0"><p class="dash-kpi-l" x-text="t(s[0])"></p><p class="dash-kpi-v" :data-test="'stat-' + s[0]" x-text="n(s[1])"></p></div>
+                  </div>
+                </template>
+              </div>
+            </aside>
 
-            <div class="grid gap-5 lg:grid-cols-3">
-              <section class="card">
-                <h2 class="h-card mb-4" x-text="t('users_by_role')"></h2>
-                <div class="space-y-4">
-                  <template x-for="r in roleBars()" :key="r.id">
-                    <div>
-                      <div class="mb-1.5 flex justify-between text-sm"><span class="font-semibold text-ink-700" x-text="t('role_' + r.id)"></span><span class="font-extrabold text-ink-900" x-text="n(r.count)"></span></div>
-                      <div class="h-2 overflow-hidden rounded-full bg-ink-100"><div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-700" :style="'width:' + r.w + '%'"></div></div>
-                    </div>
-                  </template>
+            <div class="dash-main">
+              <p class="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-200" x-show="overview.withoutOwner > 0">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg><span x-text="t('without_owner') + ': ' + n(overview.withoutOwner)"></span>
+              </p>
+
+              <section class="card-flush">
+                <div class="flex items-center justify-between gap-3 px-4 py-3">
+                  <h2 class="h-card" x-text="t('users_by_company')"></h2>
+                  <button type="button" class="btn-soft btn-sm" @click="go('companies')" x-text="t('view_all')"></button>
                 </div>
+                <p class="px-4 pb-5 text-ink-500" x-show="!companies.length" x-text="t('no_data')"></p>
+                <table class="rtable" x-show="companies.length">
+                  <thead><tr>
+                    <th x-text="t('company')"></th>
+                    <template x-for="r in companyRoles" :key="r"><th class="num" x-text="t('role_' + r)"></th></template>
+                    <th class="num" x-text="t('total')"></th><th x-text="t('status')"></th>
+                  </tr></thead>
+                  <tbody>
+                    <template x-for="c in companies" :key="c.id">
+                      <tr>
+                        <td :data-label="t('company')">
+                          <div class="flex items-center gap-3">
+                            <template x-if="c.logo"><img :src="c.logo" alt="" class="h-9 w-9 rounded-xl border border-ink-100 object-contain"></template>
+                            <template x-if="!c.logo"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-xs font-extrabold text-brand-700" x-text="initials(c.nameEn)"></span></template>
+                            <div class="min-w-0"><p class="font-bold text-ink-900" x-text="cname(c)"></p><p class="text-xs text-ink-500" x-text="c.code"></p></div>
+                          </div>
+                        </td>
+                        <td class="num" :data-label="t('role_owner')" x-text="n(c.roles.owner)"></td>
+                        <td class="num" :data-label="t('role_operator')" x-text="n(c.roles.operator)"></td>
+                        <td class="num" :data-label="t('role_salesman')" x-text="n(c.roles.salesman)"></td>
+                        <td class="num" :data-label="t('role_delivery')" x-text="n(c.roles.delivery)"></td>
+                        <td class="num font-extrabold text-ink-900" :data-label="t('total')" x-text="n(c.userCount)"></td>
+                        <td :data-label="t('status')"><span class="badge" :class="badgeClass(c.status)" x-text="t('st_' + c.status)"></span></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
               </section>
-              <section class="card">
-                <h2 class="h-card mb-3" x-text="t('system_overview')"></h2>
-                <dl class="divide-y divide-ink-100">
-                  <template x-for="row in [['total_products', n(overview.products)], ['total_customers', n(overview.customers)], ['total_orders', n(overview.orders)], ['order_value', taka(overview.orderValue)], ['storage_used', n(Math.ceil(overview.storageBytes / 1024)) + ' KB']]" :key="row[0]">
-                    <div class="flex justify-between gap-3 py-2.5 text-sm"><dt class="text-ink-500" x-text="t(row[0])"></dt><dd class="text-right font-extrabold text-ink-900" x-text="row[1]"></dd></div>
-                  </template>
-                </dl>
-              </section>
-              <section class="card">
-                <h2 class="h-card mb-4" x-text="t('recent_activity')"></h2>
-                <p class="text-sm text-ink-500" x-show="!overview.activity.length" x-text="t('no_activity')"></p>
-                <ul class="relative space-y-4 before:absolute before:bottom-1 before:left-[5px] before:top-1 before:w-px before:bg-ink-100">
-                  <template x-for="(a, i) in overview.activity" :key="i">
-                    <li class="relative pl-6 text-sm">
-                      <span class="absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-white bg-brand-500 ring-1 ring-brand-200"></span>
-                      <p class="font-bold text-ink-900" x-text="t('act_' + a.type)"></p>
-                      <p class="text-[13px] text-ink-500" x-text="cname(a) + ' · ' + dateTime(a.at)"></p>
-                    </li>
-                  </template>
-                </ul>
-              </section>
+
+              <div class="dash-trio">
+                <section class="card !p-4">
+                  <h2 class="h-card mb-3" x-text="t('users_by_role')"></h2>
+                  <div class="dash-mix">
+                    <template x-for="r in roleBars()" :key="r.id">
+                      <div>
+                        <div class="mb-1 flex justify-between text-[13px]"><span class="font-semibold text-ink-700" x-text="t('role_' + r.id)"></span><span class="font-extrabold text-ink-900" x-text="n(r.count)"></span></div>
+                        <div class="h-2 overflow-hidden rounded-full bg-ink-100"><div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-700" :style="'width:' + r.w + '%'"></div></div>
+                      </div>
+                    </template>
+                  </div>
+                </section>
+                <section class="card !p-4">
+                  <h2 class="h-card mb-2" x-text="t('system_overview')"></h2>
+                  <dl class="divide-y divide-ink-100">
+                    <template x-for="row in [['total_products', n(overview.products)], ['total_customers', n(overview.customers)], ['total_orders', n(overview.orders)], ['order_value', taka(overview.orderValue)], ['storage_used', n(Math.ceil(overview.storageBytes / 1024)) + ' KB']]" :key="row[0]">
+                      <div class="flex justify-between gap-3 py-2 text-[13px]"><dt class="text-ink-500" x-text="t(row[0])"></dt><dd class="text-right font-extrabold text-ink-900" x-text="row[1]"></dd></div>
+                    </template>
+                  </dl>
+                </section>
+                <section class="card !p-4">
+                  <h2 class="h-card mb-3" x-text="t('recent_activity')"></h2>
+                  <p class="text-sm text-ink-500" x-show="!overview.activity.length" x-text="t('no_activity')"></p>
+                  <ul class="dash-mix dash-act">
+                    <template x-for="(a, i) in overview.activity" :key="i">
+                      <li class="text-[13px]">
+                        <p class="font-bold text-ink-900" x-text="t('act_' + a.type)"></p>
+                        <p class="text-xs text-ink-500" x-text="cname(a) + ' · ' + dateTime(a.at)"></p>
+                      </li>
+                    </template>
+                  </ul>
+                </section>
+              </div>
             </div>
           </div>
         </template>
