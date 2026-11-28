@@ -1,0 +1,174 @@
+:root {
+  --dash-canvas: oklch(0.975 0.009 248);
+  --dash-surface: oklch(0.998 0.002 250);
+  --dash-ink: oklch(0.25 0.028 252);
+  --dash-muted: oklch(0.53 0.022 254);
+  --dash-line: oklch(0.91 0.014 250);
+  --dash-forest: oklch(0.31 0.055 178);
+  --dash-blue: oklch(0.34 0.06 243);
+  --dash-clay: oklch(0.37 0.09 28);
+  --dash-graphite: oklch(0.29 0.035 263);
+  --dash-teal: oklch(0.62 0.12 177);
+  --dash-sky: oklch(0.68 0.12 232);
+  --dash-amber: oklch(0.77 0.14 82);
+  --dash-coral: oklch(0.67 0.16 29);
+  --dash-shadow: 0 16px 42px -30px color-mix(in oklab, var(--dash-ink) 44%, transparent);
+}
+
+html,
+body {
+  background-color: var(--dash-canvas);
+  color: var(--dash-ink);
+}
+
+.dashboard-view {
+  animation: dashboard-enter 380ms ease-out both;
+}
+
+.dashboard-view .hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, white 14%, transparent);
+  border-radius: 0.9rem;
+  background: var(--dash-forest);
+  box-shadow: var(--dash-shadow);
+}
+
+.dashboard-view .hero::after {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 4px;
+  background: var(--dash-teal);
+  content: "";
+}
+
+.dashboard-view[data-role="operator"] .hero {
+  background: var(--dash-blue);
+}
+
+.dashboard-view[data-role="operator"] .hero::after {
+  background: var(--dash-sky);
+}
+
+.dashboard-view[data-role="salesman"] .hero {
+  background: var(--dash-clay);
+}
+
+.dashboard-view[data-role="salesman"] .hero::after {
+  background: var(--dash-amber);
+}
+
+.dashboard-view[data-role="delivery"] .hero {
+  background: var(--dash-graphite);
+}
+
+.dashboard-view[data-role="delivery"] .hero::after {
+  background: var(--dash-coral);
+}
+
+.dashboard-view .dot-grid {
+  display: none;
+}
+
+.dashboard-view .card,
+.dashboard-view .card-flush {
+  border-color: var(--dash-line);
+  border-radius: 0.85rem;
+  background-color: var(--dash-surface);
+  box-shadow: var(--dash-shadow);
+}
+
+.dashboard-view .h-page,
+.dashboard-view .h-card {
+  color: var(--dash-ink);
+}
+
+.dashboard-view .sub {
+  color: var(--dash-muted);
+}
+
+.dashboard-view > .grid:nth-child(2) > .card {
+  border-top: 3px solid var(--dash-teal);
+}
+
+.dashboard-view[data-role="operator"] > .grid:nth-child(2) > .card:nth-child(2) {
+  border-top-color: var(--dash-sky);
+}
+
+.dashboard-view[data-role="salesman"] > .grid:nth-child(2) > .card:nth-child(1),
+.dashboard-view[data-role="delivery"] > .grid:nth-child(2) > .card:nth-child(1) {
+  border-top-color: var(--dash-amber);
+}
+
+.dashboard-view[data-role="delivery"] > .grid:nth-child(2) > .card:nth-child(4) {
+  border-top-color: var(--dash-coral);
+}
+
+.dashboard-view .bar {
+  border-radius: 0.4rem 0.4rem 0 0;
+  background-image: none;
+  background-color: var(--dash-line);
+}
+
+.dashboard-view .bar.bg-gradient-to-t {
+  background-color: var(--dash-teal);
+}
+
+.dashboard-view--platform > div:first-child {
+  border-radius: 0.9rem;
+  background-color: var(--dash-forest);
+  padding: 1.4rem 1.5rem;
+  box-shadow: var(--dash-shadow);
+}
+
+.dashboard-view--platform > div:first-child .h-page,
+.dashboard-view--platform > div:first-child .sub {
+  color: oklch(0.98 0.008 170);
+}
+
+.dashboard-view--platform > .grid:nth-child(2) > .card {
+  border-top: 3px solid var(--dash-teal);
+}
+
+.dashboard-orders {
+  overflow: hidden;
+  border: 1px solid var(--dash-line);
+  border-radius: 0.85rem;
+  background-color: var(--dash-surface);
+  box-shadow: var(--dash-shadow);
+}
+
+.dashboard-orders .rtable th {
+  background-color: var(--dash-canvas);
+  color: var(--dash-muted);
+}
+
+.dashboard-orders .rtable tbody tr:hover {
+  background-color: color-mix(in oklab, var(--dash-teal) 6%, var(--dash-surface));
+}
+
+@keyframes dashboard-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-view {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-view--platform > div:first-child {
+    padding: 1rem;
+  }
+}
