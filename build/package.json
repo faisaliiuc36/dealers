@@ -1,0 +1,9 @@
+{
+  "name": "dealer-app-build",
+  "private": true,
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i input.css -o ../css/app.css --minify",
+    "watch": "tailwindcss -c tailwind.config.js -i input.css -o ../css/app.css --watch"
+  },
+  "devDependencies": { "tailwindcss": "3.4.17" }
+}
