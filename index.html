@@ -472,107 +472,99 @@
           </div>
         </template>
 
-        <!-- ===== ROLE DASHBOARDS: Owner / Operator / Salesman / Delivery ===== -->
+        <!-- ===== ROLE DASHBOARDS: Owner / Operator / Salesman / Delivery (compact side-panel layout) ===== -->
         <template x-if="page === 'dashboard' && user && user.role !== 'super_admin'">
-          <div class="dashboard-view animate-rise space-y-5 md:space-y-6" :data-role="user.role">
-            <section class="hero relative overflow-hidden rounded-3xl p-6 text-white shadow-lift md:p-8">
-              <div class="dot-grid absolute inset-0 opacity-40"></div>
-              <div class="relative flex flex-wrap items-end justify-between gap-4">
-                <div class="min-w-0">
-                  <span class="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-brand-100 ring-1 ring-white/20" x-text="t('role_' + user.role) + ' · ' + cname(company)"></span>
-                  <h1 class="mt-3 text-[26px] font-extrabold leading-tight tracking-tight md:text-[32px]" x-text="t('welcome', { name: pname(user) })"></h1>
-                  <p class="mt-1 text-[15px] text-ink-200" x-text="t('hero_hello')"></p>
-                </div>
-                <div class="hidden items-center gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-sm font-semibold ring-1 ring-white/20 sm:flex">
-                  <svg class="ic h-[18px] w-[18px] text-brand-200" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg><span x-text="todayLabel()"></span>
-                </div>
+          <div class="dashboard-view dash-b animate-rise" :class="user.role === 'delivery' && 'dash-solo'" :data-role="user.role">
+            <aside class="dash-panel">
+              <div>
+                <span class="dash-chip" x-text="t('role_' + user.role) + ' · ' + cname(company)"></span>
+                <h1 class="dash-h1" x-text="t('welcome', { name: pname(user) })"></h1>
+                <p class="dash-date"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('calendar')"/></svg><span x-text="todayLabel()"></span></p>
               </div>
-            </section>
-
-            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-              <template x-for="s in stats()" :key="s.key">
-                <div class="card flex flex-col gap-3 !p-4 transition hover:-translate-y-0.5 hover:shadow-lift">
-                  <span class="grid h-11 w-11 place-items-center rounded-2xl" :class="toneClass(s.tone)"><svg class="ic h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(s.icon)"/></svg></span>
-                  <div class="min-w-0">
-                    <p class="text-[13px] font-semibold leading-tight text-ink-500" x-text="t(s.key)"></p>
-                    <p class="mt-1 break-words text-[22px] font-extrabold leading-tight tracking-tight text-ink-900 md:text-2xl" x-text="s.value"></p>
+              <div class="dash-kpis">
+                <template x-for="s in stats()" :key="s.key">
+                  <div class="dash-kpi" :data-tone="s.tone">
+                    <span class="dash-kpi-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon(s.icon)"/></svg></span>
+                    <div class="min-w-0"><p class="dash-kpi-l" x-text="t(s.key)"></p><p class="dash-kpi-v" x-text="s.value"></p></div>
                   </div>
-                </div>
-              </template>
-            </div>
-
-            <section class="card space-y-3" x-show="user.role === 'salesman'">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 class="h-card">Sales route & quick order</h2><p class="sub">Shops due for a visit today or earlier</p></div>
-                <button type="button" class="btn-primary" @click="openOrder()"><svg class="ic h-4 w-4" viewBox="0 0 24 24"><path :d="icon('plus')"/></svg> New order</button>
+                </template>
               </div>
-              <template x-if="data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).length">
-                <div class="grid gap-2 sm:grid-cols-2">
-                  <template x-for="c in data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).slice(0,6)" :key="c.id">
-                    <div class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 p-3">
-                      <div class="min-w-0"><p class="truncate font-bold" x-text="loc(c,'shopEn','shopBn')"></p><p class="text-xs text-amber-800" x-text="c.area || 'Route visit due'"></p></div>
-                      <a class="btn-soft btn-sm" :href="'tel:'+c.phone">Call</a>
-                    </div>
-                  </template>
-                </div>
-              </template>
-              <p class="sub" x-show="!data.customers.some(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday())">No route visits are due.</p>
-            </section>
+            </aside>
 
-            <div class="grid gap-5 lg:grid-cols-3" x-show="user.role !== 'delivery'">
-              <section class="card lg:col-span-2">
-                <div class="mb-4 flex flex-wrap items-start justify-between gap-2">
-                  <div><h2 class="h-card" x-text="t('sales_trend')"></h2><p class="mt-0.5 text-2xl font-extrabold tracking-tight text-ink-900" x-text="taka(weekTotal())"></p></div>
-                  <span class="badge badge-green" x-text="t('last_7_days')"></span>
+            <div class="dash-main" x-show="user.role !== 'delivery'">
+              <section class="card space-y-3 !p-4" x-show="user.role === 'salesman'">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div><h2 class="h-card">Sales route & quick order</h2><p class="sub">Shops due for a visit today or earlier</p></div>
+                  <button type="button" class="btn-primary btn-sm" @click="openOrder()"><svg class="ic h-4 w-4" viewBox="0 0 24 24"><path :d="icon('plus')"/></svg> New order</button>
                 </div>
-                <div class="flex h-48 items-stretch gap-2 sm:gap-3">
-                  <template x-for="r in weekSeries()" :key="r.iso">
-                    <div class="group flex h-full flex-1 flex-col items-center gap-1.5" :title="taka(r.value)">
-                      <div class="flex w-full flex-1 items-end pt-6">
-                        <div class="relative w-full" :style="'height:' + r.h + '%'">
-                          <span class="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold leading-none" :class="r.today ? 'text-brand-700' : 'text-ink-400'" x-text="r.value ? compact(r.value) : ''"></span>
-                          <div class="bar h-full w-full animate-grow rounded-t-xl transition-colors" :class="r.today ? 'bg-gradient-to-t from-brand-700 to-brand-400' : 'bg-ink-200 group-hover:bg-brand-300'"></div>
-                        </div>
+                <template x-if="data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).length">
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <template x-for="c in data.customers.filter(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday()).slice(0,6)" :key="c.id">
+                      <div class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 p-3">
+                        <div class="min-w-0"><p class="truncate font-bold" x-text="loc(c,'shopEn','shopBn')"></p><p class="text-xs text-amber-800" x-text="c.area || 'Route visit due'"></p></div>
+                        <a class="btn-soft btn-sm" :href="'tel:'+c.phone">Call</a>
                       </div>
-                      <span class="text-[11px] font-semibold" :class="r.today ? 'text-brand-700' : 'text-ink-400'" x-text="r.day"></span>
-                    </div>
-                  </template>
-                </div>
+                    </template>
+                  </div>
+                </template>
+                <p class="sub" x-show="!data.customers.some(c=>(c.routeDueDate||c.visitDueDate||'') && (c.routeDueDate||c.visitDueDate)<=StoreDateToday())">No route visits are due.</p>
               </section>
 
-              <section class="card">
-                <h2 class="h-card mb-4" x-text="t('order_mix')"></h2>
-                <div class="flex h-3 overflow-hidden rounded-full bg-ink-100">
-                  <template x-for="m in statusMix()" :key="m.id"><div class="h-full transition-all duration-700" :class="statusBar(m.id)" :style="'width:' + m.w + '%'" x-show="m.count"></div></template>
-                </div>
-                <ul class="mt-5 space-y-3">
-                  <template x-for="m in statusMix()" :key="m.id">
-                    <li class="flex items-center justify-between gap-3 text-sm">
-                      <span class="flex items-center gap-2.5 font-semibold text-ink-700"><span class="h-2.5 w-2.5 rounded-full" :class="statusBar(m.id)"></span><span x-text="t('st_' + m.id)"></span></span>
-                      <span class="font-extrabold text-ink-900"><span x-text="n(m.count)"></span> <span class="ml-1 text-xs font-semibold text-ink-400" x-text="d(m.pct) + '%'"></span></span>
-                    </li>
-                  </template>
-                </ul>
-              </section>
+              <div class="dash-pair">
+                <section class="card !p-4">
+                  <div class="mb-3 flex items-start justify-between gap-2">
+                    <div><h2 class="h-card" x-text="t('sales_trend')"></h2><p class="dash-total" x-text="taka(weekTotal())"></p></div>
+                    <span class="badge badge-green" x-text="t('last_7_days')"></span>
+                  </div>
+                  <div class="dash-chart">
+                    <template x-for="r in weekSeries()" :key="r.iso">
+                      <div class="dash-col group" :title="taka(r.value)">
+                        <div class="dash-barwrap">
+                          <div class="relative w-full" :style="'height:' + r.h + '%'">
+                            <span class="dash-val" :class="r.today && 'is-today'" x-text="r.value ? compact(r.value) : ''"></span>
+                            <div class="bar animate-grow h-full w-full transition-colors" :class="r.today ? 'bg-gradient-to-t from-brand-700 to-brand-400' : 'bg-ink-200 group-hover:bg-brand-300'"></div>
+                          </div>
+                        </div>
+                        <span class="dash-day" :class="r.today && 'is-today'" x-text="r.day"></span>
+                      </div>
+                    </template>
+                  </div>
+                </section>
+
+                <section class="card !p-4">
+                  <h2 class="h-card" x-text="t('order_mix')"></h2>
+                  <div class="dash-mixbar flex h-2 overflow-hidden rounded-full bg-ink-100">
+                    <template x-for="m in statusMix()" :key="m.id"><div class="h-full transition-all duration-700" :class="statusBar(m.id)" :style="'width:' + m.w + '%'" x-show="m.count"></div></template>
+                  </div>
+                  <ul class="dash-mix">
+                    <template x-for="m in statusMix()" :key="m.id">
+                      <li class="flex items-center justify-between gap-3 text-[13px]">
+                        <span class="flex items-center gap-2 font-semibold text-ink-700"><span class="h-2 w-2 rounded-full" :class="statusBar(m.id)"></span><span x-text="t('st_' + m.id)"></span></span>
+                        <span class="font-extrabold text-ink-900"><span x-text="n(m.count)"></span> <span class="ml-1 text-xs font-semibold text-ink-500" x-text="d(m.pct) + '%'"></span></span>
+                      </li>
+                    </template>
+                  </ul>
+                </section>
+              </div>
+
+              <template x-if="user && ['owner', 'operator'].includes(user.role)">
+                <section class="card !p-4">
+                  <div class="mb-2 flex items-center gap-2.5">
+                    <span class="grid h-8 w-8 place-items-center rounded-xl bg-rose-50 text-rose-600"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg></span>
+                    <h2 class="h-card" x-text="t('low_stock')"></h2>
+                  </div>
+                  <p class="flex items-center gap-2 text-sm font-semibold text-emerald-700" x-show="!lowStock().length"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('checkc')"/></svg><span x-text="t('stock_ok_all')"></span></p>
+                  <ul class="dash-low">
+                    <template x-for="p in lowStock()" :key="p.id">
+                      <li class="flex items-center justify-between gap-3 py-2">
+                        <div class="min-w-0"><p class="truncate text-[13px] font-semibold text-ink-900" x-text="loc(p, 'nameEn', 'nameBn')"></p><p class="text-xs text-ink-500" x-text="t('reorder_at', { n: n(p.reorderLevel) })"></p></div>
+                        <span class="badge badge-red shrink-0" x-text="n(p.stock) + ' ' + t('unit_' + p.unit)"></span>
+                      </li>
+                    </template>
+                  </ul>
+                </section>
+              </template>
             </div>
-
-            <template x-if="user && ['owner', 'operator'].includes(user.role)">
-              <section class="card">
-                <div class="mb-3 flex items-center gap-3">
-                  <span class="grid h-9 w-9 place-items-center rounded-xl bg-rose-50 text-rose-600"><svg class="ic h-5 w-5" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('alert')"/></svg></span>
-                  <h2 class="h-card" x-text="t('low_stock')"></h2>
-                </div>
-                <p class="flex items-center gap-2 text-sm font-semibold text-emerald-700" x-show="!lowStock().length"><svg class="ic h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('checkc')"/></svg><span x-text="t('stock_ok_all')"></span></p>
-                <ul class="divide-y divide-ink-100">
-                  <template x-for="p in lowStock()" :key="p.id">
-                    <li class="flex items-center justify-between gap-3 py-3">
-                      <div class="min-w-0"><p class="truncate font-semibold text-ink-900" x-text="loc(p, 'nameEn', 'nameBn')"></p><p class="text-xs text-ink-400" x-text="t('reorder_at', { n: n(p.reorderLevel) })"></p></div>
-                      <span class="badge badge-red shrink-0" x-text="n(p.stock) + ' ' + t('unit_' + p.unit)"></span>
-                    </li>
-                  </template>
-                </ul>
-              </section>
-            </template>
           </div>
         </template>
 
