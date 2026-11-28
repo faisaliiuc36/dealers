@@ -262,3 +262,29 @@ body {
 
 .dash-mixbar { margin: 0.75rem 0; }
 .dash-mix { display: grid; gap: 0.4rem; }
+
+
+/* ===== Login page: keep the grid column inside the screen on phones ===== */
+.login-main { grid-template-columns: minmax(0, 1fr); }
+.login-main > section,
+.login-main > aside { min-width: 0; }
+
+@media (min-width: 1024px) {
+  .login-main { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+}
+
+
+/* ===== Super admin dashboard extras ===== */
+.dash-trio { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
+.dash-trio > :nth-child(3) { grid-column: 1 / -1; }
+.dash-act > li { padding-left: 0.9rem; border-left: 2px solid var(--dash-line); }
+.dash-b .card-flush .rtable td, .dash-b .card-flush .rtable th { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+
+@media (min-width: 1280px) {
+  .dash-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dash-trio > :nth-child(3) { grid-column: auto; }
+}
+
+@media (max-width: 640px) {
+  .dash-trio { grid-template-columns: minmax(0, 1fr); }
+}
