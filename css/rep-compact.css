@@ -1,0 +1,16 @@
+/* Sales representative: compact shop page. Hand-written, no Tailwind rebuild needed. */
+.rep-compact > div:first-child{padding:.75rem 1rem}
+.rep-compact .h-page{font-size:1.15rem}
+.rep-compact > .grid:nth-child(2){grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;padding:0 .75rem .75rem}
+.rep-compact > .grid:nth-child(2) > div{padding:.5rem .75rem;border-radius:.75rem}
+.rep-compact > .grid:nth-child(2) p:first-child{font-size:.7rem}
+.rep-compact > .grid:nth-child(2) p:last-child{margin-top:0;font-size:1.05rem}
+.rep-compact > .grid:nth-child(3){gap:.5rem;padding:.5rem .75rem}
+.rep-compact table.rtable th:nth-child(4),.rep-compact table.rtable td:nth-child(4),
+.rep-compact table.rtable th:nth-child(5),.rep-compact table.rtable td:nth-child(5){display:none}
+.rep-compact table.rtable td{padding-top:.5rem;padding-bottom:.5rem}
+@media (max-width:640px){
+  .rep-compact > .grid:nth-child(2) p:last-child{font-size:.95rem}
+  .rep-compact > .grid:nth-child(3){grid-template-columns:1fr 1fr}
+  .rep-compact > .grid:nth-child(3) > .relative{grid-column:1/-1}
+}
