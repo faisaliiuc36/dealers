@@ -10,12 +10,12 @@
 ## Demo logins
 Password for all seeded accounts: `123456` (or use Quick login).
 
-| Role | Karnafuli Traders | Padma Distribution |
-|---|---|---|
-| Owner | 01819000101 | 01715000201 |
-| Operator | 01819000102 | 01715000202 |
-| Salesman | 01819000103, 01819000104 | 01715000203 |
-| Delivery Man | 01819000105 | 01715000204 |
+| Role | Alam Enterprise |
+|---|---|
+| Owner | 01800000001 |
+| Operator | 01800000002 |
+| Sales rep | 01800000003 |
+| Delivery man | 01800000004 |
 
 Super Admin: 01700000000
 
@@ -150,3 +150,12 @@ This is a close structural map, not a copy-paste conversion: client-side logic m
 - Shop directory with add, edit, search, view and ledger; EN/BN names, `01XXXXXXXXX` mobile, route/address, assigned salesman, opening and current due in ৳.
 - Order dialog shows the selected shop's current due; Due Collection and directory share one collection dialog. See `PHASE9-CHANGELOG.md`.
 - Schema version 3 (auto-migrates existing browser data); service-worker cache `dealer-app-v10`.
+
+## Phase 12: products, batches and batch-wise profit
+Owner adds products with opening stock and sets selling prices; stock is tracked in batches (FIFO) and costing/profit are calculated per batch. See `PHASE12-CHANGELOG.md`.
+
+## Phase 14: Delivery Settlement
+The `approved` order status was removed. Owner and operator get a **Delivery Settlement** menu: choose delivery man + date, enter delivered / return / wastage and payment (amount + method) per order, add old-sale return / wastage for any shop and product, check the day's totals and dues, then save. The summary is stored against the delivery man. Sold = delivered - return - wastage. See `PHASE14-CHANGELOG.md`.
+
+## Phase 15: Edit saved settlements (owner only)
+The owner can edit a saved delivery settlement; the operator can create but not edit. An edit first undoes the old settlement completely (order status and lines, returned stock, shop dues, payments, old-sale return batches), then applies the new numbers, all in one transaction. Refused safely if later activity makes the undo unsafe. See `PHASE15-CHANGELOG.md`.
