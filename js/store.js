@@ -13,7 +13,7 @@
 
   const DB_KEY = 'dealerApp.db';
   const SESSION_KEY = 'dealerApp.session';
-  const SCHEMA_VERSION = 3;
+  const SCHEMA_VERSION = 4;
   const BACKUP_FORMAT = 'dealer-app-company-backup';
   const DEMO_PASSWORD = '123456';
 
@@ -21,14 +21,14 @@
   const COMPANY_ROLES = ROLES.slice(1);
   const PAYMENT_METHODS = ['cash', 'bkash', 'nagad', 'rocket', 'cheque', 'bank_transfer'];
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
-  const ORDER_STATUSES = ['pending', 'approved', 'out_for_delivery', 'delivered', 'cancelled'];
-  const TENANT_TABLES = ['users', 'products', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures'];
+  const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
+  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements'];
 
   const PERMISSIONS = {
     super_admin: ['platform.view', 'companies.manage', 'backup.manage', 'owners.manage'],
-    owner: ['employee.manage', 'company.view', 'team.view', 'products.view', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'imports.manage'],
+    owner: ['employee.manage', 'company.view', 'team.view', 'products.view', 'products.manage', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'imports.manage'],
     operator: ['products.view', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'suppliers.manage', 'purchases.manage', 'imports.manage'],
-    salesman: ['products.view', 'customers.view_own', 'orders.view_own', 'payments.view_own'],
+    salesman: ['products.view', 'customers.view_own', 'customers.create', 'orders.view_own', 'payments.view_own'],
     delivery: ['deliveries.view_own', 'payments.view_own']
   };
 
@@ -71,60 +71,142 @@
   const isSafeLogo = (v) => v === '' || (typeof v === 'string' && v.length <= 400000 &&
     /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(v));
 
+
+  /* ------------------------------------------------------- stock batches
+     Every stock lot (opening stock, a purchase, a manual add) is one batch with its own unit cost.
+     Deliveries draw from the oldest batch first (FIFO) and remember which batch each unit came from,
+     so cost of goods and profit are worked out batch by batch. product.stock = sum of batch remaining. */
+  const r3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+  const batchesOf = (d, cid, pid) => d.batches.filter((b) => b.companyId === cid && b.productId === pid);
+  function syncStock(d, cid, pid) {
+    const p = d.products.find((x) => x.id === pid && x.companyId === cid);
+    if (p) p.stock = r3(batchesOf(d, cid, pid).reduce((n, b) => n + b.remaining, 0));
+  }
+  function newBatch(d, o) {
+    const p = d.products.find((x) => x.id === o.productId && x.companyId === o.companyId) || {};
+    const existing = batchesOf(d, o.companyId, o.productId);
+    const stamp = String(o.date || localDate()).replace(/-/g, '').slice(2);
+    let no = text(o.batchNo, 40) || ((p.sku || 'B') + '-' + stamp + '-' + String(existing.length + 1).padStart(2, '0'));
+    if (existing.some((b) => b.batchNo.toLowerCase() === no.toLowerCase())) no = no + '-' + (existing.length + 1);
+    const b = { id: o.id || uid('bat'), companyId: o.companyId, productId: o.productId, batchNo: no, date: o.date || localDate(), source: o.source || 'manual',
+      purchaseId: o.purchaseId || null, qty: r3(o.qty), remaining: r3(o.remaining != null ? o.remaining : o.qty), unitCost: Number(o.unitCost) || 0,
+      expiry: /^\d{4}-\d{2}-\d{2}$/.test(o.expiry || '') ? o.expiry : '', note: text(o.note, 200), createdAt: o.createdAt || new Date().toISOString() };
+    d.batches.push(b);
+    return b;
+  }
+  const fifo = (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt).localeCompare(String(b.createdAt));
+  /** Takes `qty` units from the oldest batches. Returns [{batchId,batchNo,qty,unitCost}] or null when stock is short (nothing changed). */
+  function allocateFIFO(d, cid, pid, qty) {
+    const list = batchesOf(d, cid, pid).filter((b) => b.remaining > 0).sort(fifo);
+    if (r3(list.reduce((n, b) => n + b.remaining, 0)) < r3(qty)) return null;
+    let need = r3(qty); const out = [];
+    for (const b of list) {
+      if (need <= 0) break;
+      const take = r3(Math.min(b.remaining, need));
+      b.remaining = r3(b.remaining - take); need = r3(need - take);
+      out.push({ batchId: b.id, batchNo: b.batchNo, qty: take, unitCost: b.unitCost });
+    }
+    syncStock(d, cid, pid);
+    return out;
+  }
+  const allocCost = (a) => (a || []).reduce((n, x) => n + x.qty * x.unitCost, 0);
+  /** Splits a line's allocations in order: accepted first, then good returns, then wastage. */
+  function splitAlloc(allocs, accepted, good) {
+    const sold = [], back = [], lost = []; let a = accepted, g = good;
+    (allocs || []).forEach((x) => {
+      let q = x.qty;
+      [[sold, () => a, (v) => { a = r3(a - v); }], [back, () => g, (v) => { g = r3(g - v); }]].forEach(([arr, get, dec]) => {
+        const t = r3(Math.min(q, get())); if (t > 0) { arr.push(Object.assign({}, x, { qty: t })); dec(t); q = r3(q - t); }
+      });
+      if (q > 0) lost.push(Object.assign({}, x, { qty: q }));
+    });
+    return { sold, back, lost };
+  }
+  /** Gives every product that has stock but no batch (older data, imports, restored backups) one opening batch. */
+  function migrateBatches(d) {
+    if (!Array.isArray(d.batches)) d.batches = [];
+    d.products.forEach((p) => {
+      if (d.batches.some((b) => b.companyId === p.companyId && b.productId === p.id)) return;
+      const buys = (d.purchases || []).filter((x) => x.companyId === p.companyId && x.productId === p.id);
+      const q = buys.reduce((n, x) => n + Number(x.qty || 0), 0), c = buys.reduce((n, x) => n + Number(x.total || 0), 0);
+      const unitCost = q ? c / q : Number(p.costPrice) || 0;
+      if (Number(p.stock) > 0) newBatch(d, { companyId: p.companyId, productId: p.id, batchNo: 'OPENING', date: '2000-01-01', source: 'opening', qty: Number(p.stock), unitCost, note: 'Created from stock that existed before batch tracking' });
+    });
+    d.products.forEach((p) => syncStock(d, p.companyId, p.id));
+  }
+
   /* ------------------------------------------------------------------- seed */
   function buildSeed() {
     const now = new Date().toISOString();
     const db = {
       schemaVersion: SCHEMA_VERSION,
-      companies: [], users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], accountReports: [], accountOpening: [], activity: []
+      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], accountReports: [], accountOpening: [], activity: []
     };
 
     db.users.push({ id: 'u_super', companyId: null, role: 'super_admin', name: 'System Administrator', nameBn: 'সিস্টেম অ্যাডমিন', phone: '01700000000', password: DEMO_PASSWORD, active: true, createdAt: now });
 
+    // One dealer only: Alam Enterprise (distributor for Meghna Group of Industries). Products are the Meghna Group items from the printed cash memo / daily hisab (demo prices and stock are placeholders: owner sets real ones); shops are added by the owner / operator.
     const tenants = [
       {
-        key: 'kt',
-        company: { code: 'KT', nameEn: 'Karnafuli Traders', nameBn: 'কর্ণফুলী ট্রেডার্স', address: '112 Khatunganj, Chattogram', addressBn: '১১২ খাতুনগঞ্জ, চট্টগ্রাম', phone: '01819000100', email: 'info@karnafuli.example', printLanguage: 'both', paymentMethods: ['cash', 'bkash', 'nagad', 'cheque', 'bank_transfer'] },
+        key: 'ae',
+        company: { code: 'AE', nameEn: 'Alam Enterprise', nameBn: 'আলম এন্টারপ্রাইজ', address: 'G.E.M Gate, North Patenga, Chattogram', addressBn: 'জি.ই.এম গেইট, উত্তর পতেঙ্গা, চট্টগ্রাম', phone: '01688-251870', email: '', printLanguage: 'bn', paymentMethods: ['cash', 'bkash', 'nagad', 'cheque', 'bank_transfer'] },
         users: [
-          ['owner', 'Abdul Karim', 'আব্দুল করিম', '01819000101'],
-          ['operator', 'Nasrin Akter', 'নাসরিন আক্তার', '01819000102'],
-          ['salesman', 'Rafiqul Islam', 'রফিকুল ইসলাম', '01819000103'],
-          ['salesman', 'Sumon Das', 'সুমন দাস', '01819000104'],
-          ['delivery', 'Jamal Uddin', 'জামাল উদ্দিন', '01819000105']
+          ['owner', 'Owner', 'মালিক', '01800000001'],
+          ['operator', 'Operator', 'অপারেটর', '01800000002'],
+          ['salesman', 'Sales Rep', 'সেলস রিপ্রেজেন্টেটিভ', '01800000003'],
+          ['delivery', 'Delivery Man', 'ডেলিভারি ম্যান', '01800000004']
         ],
         products: [
-          ['KT-OIL-5L', 'Soybean Oil 5L', 'সয়াবিন তেল ৫ লিটার', 'bottle', 880, 140, 40],
-          ['KT-RICE-25', 'Miniket Rice 25kg', 'মিনিকেট চাল ২৫ কেজি', 'bag', 1850, 62, 25],
-          ['KT-SUG-50', 'Sugar 50kg', 'চিনি ৫০ কেজি', 'bag', 6200, 9, 15],
-          ['KT-TEA-400', 'Tea Leaf 400g', 'চা পাতা ৪০০ গ্রাম', 'packet', 240, 310, 60],
-          ['KT-SALT-1', 'Iodised Salt 1kg', 'আয়োডিন লবণ ১ কেজি', 'packet', 40, 28, 100]
+          ['MGI-001', "Fresh Water 8 L", "ফ্রেশ পানি (৮ লিটার)", 'carton', 420, 150, 5],
+          ['MGI-002', "Fresh Water 5 L", "ফ্রেশ পানি (৫ লিটার)", 'carton', 360, 150, 5],
+          ['MGI-003', "Fresh Water 2 L", "ফ্রেশ পানি (২ লিটার)", 'carton', 300, 150, 5],
+          ['MGI-004', "Fresh Water 1 L", "ফ্রেশ পানি (১ লিটার)", 'carton', 260, 150, 5],
+          ['MGI-005', "Fresh Water 500 ml", "ফ্রেশ পানি (৫০০ এমএল)", 'carton', 240, 150, 5],
+          ['MGI-006', "Fresh Water 300 ml", "ফ্রেশ পানি (৩০০ এমএল)", 'carton', 220, 150, 5],
+          ['MGI-007', "Fresh Water 250 ml", "ফ্রেশ পানি (২৫০ এমএল)", 'carton', 200, 150, 5],
+          ['MGI-008', "Fresh Atta 5 kg", "ফ্রেশ আটা (৫ কেজি)", 'bag', 310, 150, 5],
+          ['MGI-009', "Fresh Atta 2 kg", "ফ্রেশ আটা (২ কেজি)", 'bag', 170, 150, 5],
+          ['MGI-010', "Fresh Atta 1 kg", "ফ্রেশ আটা (১ কেজি)", 'bag', 95, 150, 5],
+          ['MGI-011', "Whole Wheat Atta 1 kg", "হোল হুইট আটা (১ কেজি)", 'bag', 110, 150, 5],
+          ['MGI-012', "Fresh Maida 1 kg", "ফ্রেশ ময়দা (১ কেজি)", 'bag', 100, 150, 5],
+          ['MGI-013', "Fresh Suji 500 g", "ফ্রেশ সুজি (৫০০ গ্রাম)", 'bag', 70, 150, 5],
+          ['MGI-014', "Fresh Milk Powder 500 g", "ফ্রেশ মিল্ক পাউডার (৫০০ গ্রাম)", 'carton', 2100, 150, 5],
+          ['MGI-015', "Fresh Milk Powder 250 g", "ফ্রেশ মিল্ক পাউডার (২৫০ গ্রাম)", 'carton', 1150, 150, 5],
+          ['MGI-016', "Fresh Milk Powder 75 g", "ফ্রেশ মিল্ক পাউডার (৭৫ গ্রাম)", 'carton', 520, 150, 5],
+          ['MGI-017', "Fresh Milk Powder 25 g", "ফ্রেশ মিল্ক পাউডার (২৫ গ্রাম)", 'carton', 480, 150, 5],
+          ['MGI-018', "Fresh Milk Powder 10 g", "ফ্রেশ মিল্ক পাউডার (১০ গ্রাম)", 'carton', 420, 150, 5],
+          ['MGI-019', "Pure Milk Powder 2 kg", "পিউর মিল্ক পাউডার (২ কেজি)", 'carton', 3400, 150, 5],
+          ['MGI-020', "Pure Milk Powder 1 kg", "পিউর মিল্ক পাউডার (১ কেজি)", 'carton', 1700, 150, 5],
+          ['MGI-021', "Pure Milk Powder 500 g", "পিউর মিল্ক পাউডার (৫০০ গ্রাম)", 'carton', 880, 150, 5],
+          ['MGI-022', "Pure Milk Powder 200 g", "পিউর মিল্ক পাউডার (২০০ গ্রাম)", 'carton', 360, 150, 5],
+          ['MGI-023', "Pure Milk Powder 50 g", "পিউর মিল্ক পাউডার (৫০ গ্রাম)", 'carton', 110, 150, 5],
+          ['MGI-024', "Pure Pusti 5 g (1 carton = 420 pcs)", "পিউর পুষ্টি (৫ গ্রাম) ১ কার্টুন = ৪২০ পিস", 'carton', 3200, 150, 2],
+          ['MGI-025', "Fresh Sugar 1 kg (1 bag = 20 pcs)", "ফ্রেশ চিনি (১ কেজি) ১ ব্যাগ = ২০ পিস", 'bag', 780, 150, 5],
+          ['MGI-026', "Fresh Sugar 500 g (1 bag = 20 pcs)", "ফ্রেশ চিনি (৫০০ গ্রাম) ১ ব্যাগ = ২০ পিস", 'bag', 420, 150, 5],
+          ['MGI-027', "Fresh Tea Leaf P 400 g (1 bag = 50 pcs)", "ফ্রেশ চা পাতা (পি ৪০০ গ্রাম) ১ ব্যাগ = ৫০ পিস", 'bag', 3000, 150, 5],
+          ['MGI-028', "Fresh Tea Leaf P 200 g (1 bag = 100 pcs)", "ফ্রেশ চা পাতা (পি ২০০ গ্রাম) ১ ব্যাগ = ১০০ পিস", 'bag', 2900, 150, 5],
+          ['MGI-029', "Fresh Tea Leaf P 100 g (1 bag = 200 pcs)", "ফ্রেশ চা পাতা (পি ১০০ গ্রাম) ১ ব্যাগ = ২০০ পিস", 'bag', 2800, 150, 5],
+          ['MGI-030', "Fresh Tea Leaf P 50 g (1 bag = 300 pcs)", "ফ্রেশ চা পাতা (পি ৫০ গ্রাম) ১ ব্যাগ = ৩০০ পিস", 'bag', 2700, 150, 5],
+          ['MGI-031', "Fresh Tea Leaf P 15 g (1 bag = 50 pcs)", "ফ্রেশ চা পাতা (পি ১৫ গ্রাম) ১ ব্যাগ = ৫০ পিস", 'bag', 1400, 150, 5],
+          ['MGI-032', "Gold Tea 500 g (1 bag = 40 pcs)", "গোল্ড টি (৫০০ গ্রাম) ১ ব্যাগ = ৪০ পিস", 'bag', 2600, 150, 5],
+          ['MGI-033', "D Tea 500 g (1 bag = 40 pcs)", "ডি চা (৫০০ গ্রাম) ১ ব্যাগ = ৪০ পিস", 'bag', 2500, 150, 5],
+          ['MGI-034', "D Tea 250 g (1 bag = 80 pcs)", "ডি চা (২৫০ গ্রাম) ১ ব্যাগ = ৮০ পিস", 'bag', 1250, 150, 5],
+          ['MGI-035', "Tea Bag P 100 g (1 carton = 40 pcs)", "টি ব্যাগ (পি ১০০ গ্রাম) ১ কার্টুন = ৪০ পিস", 'carton', 1500, 150, 5],
+          ['MGI-036', "Poly 1.5 g x 25 x 20", "পলি = ১.৫ গ্রাম x ২৫ x ২০", 'carton', 900, 150, 5],
+          ['MGI-037', "Green Tea 37.5 g (24 pcs/carton)", "গ্রীন টি ৩৭.৫ গ্রাম (২৪ পিস/কার্টন)", 'carton', 1100, 150, 5],
+          ['MGI-038', "Maida Super 25 kg (1 bag)", "ময়দা সুপার ২৫ কেজি (১ ব্যাগ)", 'bag', 2100, 150, 5],
+          ['MGI-039', "Maida Harek 25 kg (1 bag)", "ময়দা হরেক ২৫ কেজি (১ ব্যাগ)", 'bag', 2000, 150, 5]
         ],
         customers: [
-          ['Bhai Bhai Store', 'ভাই ভাই স্টোর', 'Md. Selim', '01812000111', 'Agrabad', 'আগ্রাবাদ', 0, 18500],
-          ['Madina General Store', 'মদিনা জেনারেল স্টোর', 'Hafez Ahmed', '01912000112', 'Chawkbazar', 'চকবাজার', 0, 7200],
-          ['Shah Amanat Traders', 'শাহ আমানত ট্রেডার্স', 'Nurul Alam', '01712000113', 'Bahaddarhat', 'বহদ্দারহাট', 1, 125000],
-          ['New Sagor Store', 'নিউ সাগর স্টোর', 'Rubel Barua', '01612000114', 'Halishahar', 'হালিশহর', 1, 0]
-        ]
-      },
-      {
-        key: 'pd',
-        company: { code: 'PD', nameEn: 'Padma Distribution', nameBn: 'পদ্মা ডিস্ট্রিবিউশন', address: '45 Saheb Bazar, Rajshahi', addressBn: '৪৫ সাহেব বাজার, রাজশাহী', phone: '01715000200', email: 'hello@padma.example', printLanguage: 'bn', paymentMethods: ['cash', 'bkash', 'rocket', 'cheque'] },
-        users: [
-          ['owner', 'Mahbubur Rahman', 'মাহবুবুর রহমান', '01715000201'],
-          ['operator', 'Tania Sultana', 'তানিয়া সুলতানা', '01715000202'],
-          ['salesman', 'Arif Hossain', 'আরিফ হোসেন', '01715000203'],
-          ['delivery', 'Babul Mia', 'বাবুল মিয়া', '01715000204']
-        ],
-        products: [
-          ['PD-BIS-CTN', 'Biscuit Carton', 'বিস্কুট কার্টন', 'carton', 960, 85, 20],
-          ['PD-NOOD-CTN', 'Noodles Carton', 'নুডলস কার্টন', 'carton', 720, 14, 20],
-          ['PD-JUICE-CS', 'Mango Juice Case', 'ম্যাংগো জুস কেস', 'case', 540, 120, 30],
-          ['PD-SOAP-CTN', 'Soap Carton', 'সাবান কার্টন', 'carton', 2400, 33, 10]
-        ],
-        customers: [
-          ['Rajshahi Variety Store', 'রাজশাহী ভ্যারাইটি স্টোর', 'Kamrul Hasan', '01714000211', 'Saheb Bazar', 'সাহেব বাজার', 0, 9600],
-          ['Mitali Store', 'মিতালী স্টোর', 'Gopal Saha', '01914000212', 'Laxmipur', 'লক্ষ্মীপুর', 0, 24300],
-          ['Barind Enterprise', 'বরেন্দ্র এন্টারপ্রাইজ', 'Shahin Reza', '01314000213', 'Kazla', 'কাজলা', 0, 0]
+          // [shopEn, shopBn, contact, phone, area, areaBn, salesman index, seeded due (opening), route due offset]
+          ['Rahim Store', 'রহিম স্টোর', 'Abdur Rahim', '01711000001', 'Patenga', 'পতেঙ্গা', 0, 12000],
+          ['Karim General Store', 'করিম জেনারেল স্টোর', 'Abdul Karim', '01811000002', 'Halishahar', 'হালিশহর', 0, 0],
+          ['Sumi Mini Mart', 'সুমি মিনি মার্ট', 'Sumi Akter', '01911000003', 'Agrabad', 'আগ্রাবাদ', 0, 25000],
+          ['Hasan Traders', 'হাসান ট্রেডার্স', 'Hasan Ali', '01611000004', 'Chawkbazar', 'চকবাজার', 0, 4500],
+          ['New Bismillah Store', 'নিউ বিসমিল্লাহ স্টোর', 'Nurul Islam', '01511000005', 'Bakalia', 'বাকলিয়া', 0, 0],
+          ['Mayer Doa Bhandar', 'মায়ের দোয়া ভান্ডার', 'Shafiq Uddin', '01311000006', 'Kalurghat', 'কালুরঘাট', 0, 8000],
+          ['City Super Shop', 'সিটি সুপার শপ', 'Jahangir Alam', '01711000007', 'GEC Circle', 'জিইসি সার্কেল', 0, 40000],
+          ['Bhai Bhai Store', 'ভাই ভাই স্টোর', 'Salam Mia', '01811000008', 'Pahartali', 'পাহাড়তলী', 0, 0]
         ]
       }
     ];
@@ -138,43 +220,88 @@
       const sales = users.filter((u) => u.role === 'salesman');
       const driver = users.find((u) => u.role === 'delivery');
 
-      const products = tn.products.map((p, i) => ({ id: `p_${tn.key}_${i + 1}`, companyId: cid, sku: p[0], nameEn: p[1], nameBn: p[2], unit: p[3], price: p[4], stock: p[5], reorderLevel: p[6] }));
+      const products = tn.products.map((p, i) => ({ id: `p_${tn.key}_${i + 1}`, companyId: cid, sku: p[0], nameEn: p[1], nameBn: p[2], unit: p[3], price: p[4], stock: 0, reorderLevel: p[6] }));
       db.products.push(...products);
+      const seedStock = tn.products.map((p) => p[5]);
 
-      const customers = tn.customers.map((c, i) => ({ id: `s_${tn.key}_${i + 1}`, companyId: cid, shopEn: c[0], shopBn: c[1], contact: c[2], phone: c[3], area: c[4], areaBn: c[5], salesmanId: sales[c[6]].id, due: c[7], routeDueDate: localDate(i % 2 === 0 ? 0 : 1) }));
+      const customers = tn.customers.map((c, i) => ({ id: `s_${tn.key}_${i + 1}`, companyId: cid, shopEn: c[0], shopBn: c[1], contact: c[2], phone: c[3], area: c[4], areaBn: c[5], salesmanId: sales[c[6]].id, due: c[7], openingDue: c[7], routeDueDate: localDate(i % 3), createdAt: new Date().toISOString() }));
       db.customers.push(...customers);
 
-      // [dayOffset, status, customer, [[product, qty], …]]
+      // One order of every kind, oldest first. cu = customer, it = [[product, qty], …], disc/vat = [mode, value], good/waste = per line, paid = amount collected on delivery.
       const plan = [
-        [0, 'pending', 0, [[0, 10], [3, 24]]],
-        [0, 'approved', 1, [[1, 5]]],
-        [0, 'out_for_delivery', 2, [[2, 2], [0, 6]]],
-        [0, 'delivered', 0, [[1, 4], [3, 12]]],
-        [-1, 'delivered', 2, [[0, 20]]],
-        [-2, 'out_for_delivery', 1, [[3, 15]]],
-        [-3, 'cancelled', customers.length - 1, [[1, 2]]]
+        { d: -9, st: 'delivered', cu: 0, it: [[0, 10], [7, 20], [12, 15]], paid: 'full', method: 'cash' },
+        { d: -8, st: 'delivered', cu: 2, it: [[3, 12], [13, 4], [24, 6]], disc: ['percent', 5], paid: 'part', method: 'bkash' },
+        { d: -7, st: 'delivered', cu: 3, it: [[26, 8], [27, 5], [30, 3]], vat: ['percent', 5], paid: 'none' },
+        { d: -6, st: 'delivered', cu: 6, it: [[18, 3], [19, 6], [20, 10], [21, 12]], disc: ['amount', 500], vat: ['percent', 5], paid: 'full', method: 'cheque' },
+        { d: -5, st: 'delivered', cu: 1, it: [[1, 10], [4, 8], [8, 10]], good: [0, 2, 0], paid: 'full', method: 'nagad' },
+        { d: -4, st: 'delivered', cu: 5, it: [[14, 6], [15, 8], [16, 10]], waste: [0, 2, 1], paid: 'part', method: 'cash' },
+        { d: -3, st: 'delivered', cu: 7, it: [[37, 2], [38, 2], [35, 6]], good: [0, 1, 0], waste: [1, 0, 0], disc: ['percent', 3], paid: 'full', method: 'bank_transfer' },
+        { d: -3, st: 'cancelled', cu: 4, it: [[2, 5], [5, 5]], note: 'Shop closed for holiday' },
+        { d: -2, st: 'delivered', cu: 0, it: [[28, 4], [29, 4], [31, 6]], paid: 'part', method: 'cash' },
+        { d: -2, st: 'out_for_delivery', cu: 2, it: [[6, 10], [9, 25], [10, 20]] },
+        { d: -1, st: 'out_for_delivery', cu: 6, it: [[22, 2], [33, 5], [34, 5]], disc: ['percent', 2] },
+        { d: -1, st: 'pending', cu: 3, it: [[11, 12], [17, 10]] },
+        { d: -1, st: 'cancelled', cu: 7, it: [[36, 3]] },
+        { d: 0, st: 'pending', cu: 1, it: [[32, 6], [25, 4]], vat: ['percent', 5] },
+        { d: 0, st: 'pending', cu: 5, it: [[0, 6], [3, 6], [7, 10]] },
+        { d: 0, st: 'pending', cu: 4, it: [[26, 6], [27, 6], [28, 3], [29, 3]], disc: ['percent', 5] },
+        { d: 0, st: 'pending', cu: 7, it: [[23, 10], [24, 5], [12, 20]] }
       ];
-      plan.forEach((o, i) => {
-        const customer = customers[o[2]];
-        const items = o[3].map(([pi, qty]) => ({ productId: products[pi].id, qty, price: products[pi].price }));
-        const order = {
-          id: `o_${tn.key}_${i + 1}`, companyId: cid, number: `${tn.company.code}-${1001 + i}`, date: localDate(o[0]),
-          customerId: customer.id, salesmanId: customer.salesmanId,
-          deliveryManId: ['out_for_delivery', 'delivered'].includes(o[1]) ? driver.id : null,
-          status: o[1], items, total: items.reduce((s, it) => s + it.qty * it.price, 0)
-        };
-        db.orders.push(order);
-        if (o[1] === 'delivered') {
-          db.payments.push({ id: `m_${tn.key}_${i + 1}`, companyId: cid, orderId: order.id, customerId: customer.id, method: tn.company.paymentMethods[i % 2], amount: Math.round(order.total * 0.6), date: order.date, collectedBy: driver.id });
-        }
+      // Stock: two batches per product (older = cheaper), sized so today's stock = 150 after the seeded deliveries.
+      const usedQty = products.map(() => 0);
+      plan.forEach((o) => { if (['out_for_delivery', 'delivered'].includes(o.st)) o.it.forEach(([pi, q]) => { usedQty[pi] += q; }); });
+      products.forEach((p, pi) => {
+        const total = seedStock[pi] + usedQty[pi];
+        if (total <= 0) return;
+        const cost = Math.round(p.price * (0.76 + 0.03 * (pi % 4)));
+        const first = Math.round(total * 0.6);
+        newBatch(db, { companyId: cid, productId: p.id, batchNo: 'B-01', date: localDate(-60), source: 'opening', qty: first, unitCost: cost, note: 'Opening stock' });
+        newBatch(db, { companyId: cid, productId: p.id, batchNo: 'B-02', date: localDate(-20), source: 'manual', qty: total - first, unitCost: Math.round(cost * 1.06) });
+        syncStock(db, cid, p.id);
       });
-      db.payments.push({ id: `m_${tn.key}_s1`, companyId: cid, orderId: null, customerId: customers[0].id, method: 'cash', amount: 5000, date: localDate(0), collectedBy: sales[0].id });
-      // Opening balance chosen so that opening + delivered bills - collections equals the seeded current due.
-      customers.forEach((c) => {
-        const billed = db.orders.filter((o) => o.customerId === c.id && o.status === 'delivered').reduce((n, o) => n + o.total, 0);
-        const paid = db.payments.filter((p) => p.customerId === c.id).reduce((n, p) => n + p.amount, 0);
-        c.openingDue = Math.max(0, c.due - billed + paid);
-        c.createdAt = new Date().toISOString();
+      plan.forEach((o, i) => {
+        const customer = customers[o.cu];
+        const items = o.it.map(([pi, qty]) => ({ productId: products[pi].id, qty, price: products[pi].price }));
+        const subtotal = items.reduce((n, it) => n + it.qty * it.price, 0);
+        const dm = o.disc ? o.disc[0] : 'percent', vm = o.vat ? o.vat[0] : 'percent';
+        const discount = o.disc ? (dm === 'amount' ? Math.min(subtotal, o.disc[1]) : subtotal * o.disc[1] / 100) : 0;
+        const vat = o.vat ? (vm === 'amount' ? o.vat[1] : (subtotal - discount) * o.vat[1] / 100) : 0;
+        const total = Math.max(0, subtotal - discount + vat);
+        const out = ['out_for_delivery', 'delivered'].includes(o.st);
+        const order = {
+          id: `o_${tn.key}_${i + 1}`, companyId: cid, number: `${tn.company.code}-${1001 + i}`, date: localDate(o.d),
+          customerId: customer.id, salesmanId: customer.salesmanId, deliveryManId: out ? driver.id : null,
+          status: o.st, items, subtotal, discount, discountMode: dm, vat, vatMode: vm, total, note: o.note || '', createdAt: new Date().toISOString()
+        };
+        if (out) order.assignedAt = new Date().toISOString();
+        if (out) items.forEach((it) => { it.allocations = allocateFIFO(db, cid, it.productId, it.qty); });
+        if (o.st === 'delivered') {
+          let returned = 0, wastage = 0;
+          items.forEach((it, li) => {
+            const good = (o.good || [])[li] || 0, waste = (o.waste || [])[li] || 0, accepted = it.qty - good - waste;
+            const sp = splitAlloc(it.allocations, accepted, good);
+            sp.back.forEach((x) => { const b = db.batches.find((y) => y.id === x.batchId); if (b) b.remaining = r3(b.remaining + x.qty); });
+            syncStock(db, cid, it.productId);
+            Object.assign(it, { acceptedQty: accepted, goodReturnQty: good, wastageQty: waste, soldBatches: sp.sold, returnBatches: sp.back, wasteBatches: sp.lost, cost: allocCost(sp.sold), wasteCost: allocCost(sp.lost) });
+            returned += good * it.price; wastage += waste * it.price;
+          });
+          const net = Math.max(0, total - returned - wastage);
+          const paid = o.paid === 'full' ? net : o.paid === 'part' ? Math.round(net * 0.5) : 0;
+          Object.assign(order, { goodReturnValue: returned, wastageValue: wastage, netBill: net, paid, reconciledAt: new Date().toISOString(), reconciledBy: driver.id });
+          if (paid > 0) {
+            const pay = { id: `m_${tn.key}_${i + 1}`, companyId: cid, orderId: order.id, customerId: customer.id, method: o.method || 'cash', amount: paid, date: order.date, collectedBy: driver.id, note: 'Delivery collection' };
+            if (pay.method === 'cheque') Object.assign(pay, { chequeNo: 'CHQ-' + (4400 + i), chequeDate: order.date });
+            db.payments.push(pay);
+          }
+          customer.due = (Number(customer.due) || 0) + net - paid;
+        }
+        db.orders.push(order);
+      });
+      // Separate due collections by the sales rep (not tied to one order).
+      [[0, 5000, 'cash', -2], [5, 3000, 'bkash', -1], [6, 10000, 'bank_transfer', 0], [2, 2500, 'nagad', 0]].forEach(([ci, amount, method, off], k) => {
+        const c = customers[ci], amt = Math.min(amount, Number(c.due) || 0); if (amt <= 0) return;
+        db.payments.push({ id: `m_${tn.key}_s${k + 1}`, companyId: cid, orderId: null, customerId: c.id, method, amount: amt, date: localDate(off), collectedBy: sales[0].id, note: 'Due collection' });
+        c.due -= amt;
       });
     });
 
@@ -203,12 +330,16 @@
         parsed.suppliers = Array.isArray(parsed.suppliers) ? parsed.suppliers : [];
         parsed.purchases = Array.isArray(parsed.purchases) ? parsed.purchases : [];
         parsed.supplierPayments = Array.isArray(parsed.supplierPayments) ? parsed.supplierPayments : [];
-        ['employees','salaryAdvances','salaryPayouts','utilityTemplates','utilityCosts','fixedAssets','depreciationEntries','accountClosures','accountReports','accountOpening'].forEach(k => parsed[k] = Array.isArray(parsed[k]) ? parsed[k] : []);
+        ['employees','salaryAdvances','salaryPayouts','utilityTemplates','utilityCosts','fixedAssets','depreciationEntries','accountClosures','settlements','accountReports','accountOpening'].forEach(k => parsed[k] = Array.isArray(parsed[k]) ? parsed[k] : []);
         // v3: every shop carries an opening balance (older shops: their balance at upgrade time) and a created date.
         (Array.isArray(parsed.customers) ? parsed.customers : []).forEach((c) => {
           if (!Number.isFinite(Number(c.openingDue)) || c.openingDue === '' || c.openingDue == null) c.openingDue = Number(c.due) || 0;
           if (!c.createdAt) c.createdAt = new Date().toISOString();
         });
+        parsed.batches = Array.isArray(parsed.batches) ? parsed.batches : [];
+        parsed.products = Array.isArray(parsed.products) ? parsed.products : [];
+        migrateBatches(parsed);
+        (Array.isArray(parsed.orders) ? parsed.orders : []).forEach((o) => { if (o.status === 'approved') o.status = 'pending'; }); // 'approved' step removed
         parsed.schemaVersion = SCHEMA_VERSION;
         try { global.localStorage.setItem(DB_KEY, JSON.stringify(parsed)); } catch (e) { throw new StoreError('storage_full'); }
         return parsed;
@@ -221,6 +352,118 @@
   }
 
   /** All writes go through here: mutate a draft, persist, then commit. */
+  /* Applies one order's delivery result (shared by the delivery man's own reconcile and the office settlement).
+     Per line: delivered (<= ordered), good return and wastage (together <= delivered). Sold = delivered - return - wastage.
+     Bill = order total x (sold value / order subtotal), so discount and VAT shrink in proportion.
+     Returned and undelivered units go back into the batch they came from; wastage is not restocked. */
+  function applyReconcile(d, u, o, input) {
+    const num=(v,def)=>{ const n=Number(v===undefined||v===null||v===''?def:v); return Number.isFinite(n)?n:0; };
+    input = input || {};
+    if (input.paid && Number(input.paid) > 0 && input.method && !PAYMENT_METHODS.includes(input.method)) throw new StoreError('validation');
+    const cid = u.companyId;
+    let returned=0, wastage=0, short=0, soldValue=0;
+    const lines=o.items.map((it,i)=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===cid); const v=(input.lines||[])[i]||{};
+      const delivered=r3(Math.max(0,Math.min(it.qty,num(v.delivered,it.qty))));
+      const good=r3(Math.max(0,Math.min(delivered,num(v.goodReturn,0))));
+      const waste=r3(Math.max(0,Math.min(delivered-good,num(v.wastage,0))));
+      const sold=r3(delivered-good-waste), undelivered=r3(it.qty-delivered), back=r3(good+undelivered);
+      returned+=good*it.price; wastage+=waste*it.price; short+=undelivered*it.price; soldValue+=sold*it.price;
+      const line=Object.assign({},it,{deliveredQty:delivered,acceptedQty:sold,goodReturnQty:good,wastageQty:waste});
+      if(Array.isArray(it.allocations)&&it.allocations.length){
+        const sp=splitAlloc(it.allocations,sold,back);
+        sp.back.forEach(x=>{const b=d.batches.find(y=>y.id===x.batchId&&y.companyId===cid); if(b) b.remaining=r3(b.remaining+x.qty);});
+        if(p) syncStock(d,cid,p.id);
+        Object.assign(line,{soldBatches:sp.sold,returnBatches:sp.back,wasteBatches:sp.lost,cost:allocCost(sp.sold),wasteCost:allocCost(sp.lost)});
+      } else if(p&&back>0){
+        const last=batchesOf(d,cid,p.id).sort(fifo).pop();
+        if(last){ last.remaining=r3(last.remaining+back); last.qty=Math.max(last.qty,last.remaining); } else newBatch(d,{companyId:cid,productId:p.id,batchNo:'RETURN',date:localDate(),source:'manual',qty:back,unitCost:Number(p.costPrice)||0});
+        syncStock(d,cid,p.id);
+      }
+      return line;});
+    const sub=Number(o.subtotal)>0?Number(o.subtotal):lines.reduce((n,x)=>n+x.qty*x.price,0);
+    const net=Math.round(Math.max(0,Math.min(Number(o.total),Number(o.total)*(soldValue/(sub||1))))*100)/100;
+    const paid=Math.round(Math.max(0,Math.min(net,num(input.paid,0)))*100)/100;
+    const customer=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!customer) throw new StoreError('validation');
+    customer.due=Math.round(Math.max(0,(Number(customer.due)||0)+net-paid)*100)/100;
+    o.items=lines; o.goodReturnValue=returned; o.wastageValue=wastage; o.undeliveredValue=short; o.netBill=net; o.paid=(Number(o.paid)||0)+paid; o.status='delivered'; o.reconciledAt=new Date().toISOString(); o.reconciledBy=u.id;
+    return { net, paid, returned, wastage, short, soldValue, method: PAYMENT_METHODS.includes(input.method)?input.method:'cash' };
+  }
+
+  /* ---- Delivery settlement: shared by "save" and "edit" -------------------------------------------------
+     applySettlementBody applies one settlement's numbers (orders + old-sale return / wastage) and fills `st`.
+     reverseSettlement undoes everything a saved settlement did, so an edit = reverse the old one, then apply the new numbers. */
+  function applySettlementBody(d, u, driver, date, input, st) {
+    const cid=u.companyId, num=(v,def)=>{ const n=Number(v===undefined||v===null||v===''?def:v); return Number.isFinite(n)?n:0; }, money=(n)=>Math.round(n*100)/100;
+    const orderIn=Array.isArray(input.orders)?input.orders:[], adjIn=Array.isArray(input.adjustments)?input.adjustments:[];
+    if(!orderIn.length && !adjIn.length) throw new StoreError('validation',{items:'err_required'});
+    if(new Set(orderIn.map(x=>x.orderId)).size!==orderIn.length) throw new StoreError('validation');
+    const shopSeen=new Map(); const touch=(c)=>{ if(!shopSeen.has(c.id)) shopSeen.set(c.id,{customerId:c.id,dueBefore:Math.max(0,Number(c.due)||0),dueAfter:0}); };
+    const T={orderCount:0,orderTotal:0,soldValue:0,returnValue:0,wastageValue:0,undeliveredValue:0,netBill:0,collected:0,byMethod:{},orderDue:0,oldReturnValue:0,oldWastageValue:0,adjustmentTotal:0,adjustmentApplied:0};
+    orderIn.forEach(oi=>{
+      const o=d.orders.find(x=>x.id===oi.orderId&&x.companyId===cid&&x.deliveryManId===driver.id&&x.status==='out_for_delivery'); if(!o) throw new StoreError('validation');
+      const c=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!c) throw new StoreError('validation'); touch(c);
+      const r=applyReconcile(d,u,o,oi);
+      if(r.paid>0){ d.payments.push({id:uid('pay'),companyId:cid,orderId:o.id,customerId:o.customerId,method:r.method,amount:r.paid,date,collectedBy:driver.id,recordedBy:u.id,settlementId:st.id,note:'Delivery settlement '+st.number}); T.byMethod[r.method]=money((T.byMethod[r.method]||0)+r.paid); }
+      st.orders.push({orderId:o.id,number:o.number,customerId:o.customerId,orderTotal:Number(o.total)||0,soldValue:r.soldValue,returnValue:r.returned,wastageValue:r.wastage,undeliveredValue:r.short,netBill:r.net,paid:r.paid,method:r.paid>0?r.method:'',due:money(r.net-r.paid)});
+      T.orderCount++; T.orderTotal+=Number(o.total)||0; T.soldValue+=r.soldValue; T.returnValue+=r.returned; T.wastageValue+=r.wastage; T.undeliveredValue+=r.short; T.netBill+=r.net; T.collected+=r.paid;
+    });
+    adjIn.forEach(ai=>{
+      const c=d.customers.find(x=>x.id===ai.customerId&&x.companyId===cid), p=d.products.find(x=>x.id===ai.productId&&x.companyId===cid);
+      const kind=ai.kind==='wastage'?'wastage':'return', qty=r3(num(ai.qty,0)), price=num(ai.price,p?p.price:0);
+      if(!c||!p||!(qty>0)||!(price>=0)) throw new StoreError('validation');
+      touch(c);
+      const amount=money(qty*price), raw=Number(c.due)||0, before=Math.max(0,raw), applied=money(Math.min(before,amount)); c.due=money(raw-applied);
+      const last=batchesOf(d,cid,p.id).sort(fifo).pop(); const unitCost=last?Number(last.unitCost)||0:Number(p.costPrice)||0;
+      let batchId='';
+      if(kind==='return'){ const nb=newBatch(d,{companyId:cid,productId:p.id,batchNo:'RETURN',date,source:'manual',qty,unitCost,note:'Return from '+(c.shopEn||c.shopBn)+' ('+st.number+')'}); batchId=nb.id; syncStock(d,cid,p.id); T.oldReturnValue+=amount; }
+      else T.oldWastageValue+=amount;
+      T.adjustmentTotal+=amount; T.adjustmentApplied+=applied;
+      st.adjustments.push({id:uid('adj'),customerId:c.id,productId:p.id,kind,qty,price,amount,applied,unitCost,cost:money(qty*unitCost),batchId});
+    });
+    shopSeen.forEach((v,id)=>{ const c=d.customers.find(x=>x.id===id); v.dueAfter=Math.max(0,Number(c.due)||0); st.shops.push(v); });
+    T.orderDue=money(T.netBill-T.collected);
+    Object.keys(T).forEach(k=>{ if(typeof T[k]==='number') T[k]=money(T[k]); });
+    st.totals=T;
+  }
+  /* Undoes a saved settlement: orders go back to "out for delivery" with their original lines, the stock that came back is taken out
+     again, shop dues move back by exactly what the settlement added / removed, its payments are deleted and its old-sale return
+     batches are removed. Refuses (nothing changes) when later activity makes that unsafe. Returns the ids of the shops touched. */
+  function reverseSettlement(d, u, st) {
+    const cid=u.companyId, money=(n)=>Math.round(n*100)/100, touched=new Set();
+    const closed=(day)=>d.accountClosures.some(x=>x.companyId===cid&&x.month===String(day||'').slice(0,7));
+    if(closed(st.date)) throw new StoreError('settlement_closed');
+    (st.orders||[]).forEach(so=>{
+      const o=d.orders.find(x=>x.id===so.orderId&&x.companyId===cid);
+      if(!o||o.status!=='delivered'||o.deliveryManId!==st.deliveryManId) throw new StoreError('settlement_locked');
+      if(closed(o.date)) throw new StoreError('settlement_closed');
+      const c=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!c) throw new StoreError('settlement_locked');
+      o.items=o.items.map(it=>{
+        if(!Array.isArray(it.allocations)||!it.allocations.length||!Array.isArray(it.returnBatches)) throw new StoreError('settlement_locked');
+        it.returnBatches.forEach(x=>{ const b=d.batches.find(y=>y.id===x.batchId&&y.companyId===cid); if(!b||b.remaining+0.0005<x.qty) throw new StoreError('settlement_stock'); b.remaining=r3(b.remaining-x.qty); });
+        syncStock(d,cid,it.productId);
+        const line=Object.assign({},it); ['deliveredQty','acceptedQty','goodReturnQty','wastageQty','soldBatches','returnBatches','wasteBatches','cost','wasteCost'].forEach(k=>{ delete line[k]; });
+        return line;
+      });
+      c.due=money((Number(c.due)||0)-((Number(so.netBill)||0)-(Number(so.paid)||0))); touched.add(c.id);
+      ['goodReturnValue','wastageValue','undeliveredValue','netBill','reconciledAt','reconciledBy'].forEach(k=>{ delete o[k]; });
+      o.status='out_for_delivery';
+      const left=money((Number(o.paid)||0)-(Number(so.paid)||0)); if(left>0) o.paid=left; else delete o.paid;
+    });
+    d.payments=d.payments.filter(p=>!(p.companyId===cid&&p.settlementId===st.id));
+    const used=new Set();
+    (st.adjustments||[]).forEach(a=>{
+      const c=d.customers.find(x=>x.id===a.customerId&&x.companyId===cid);
+      if(c){ c.due=money((Number(c.due)||0)+(Number(a.applied)||0)); touched.add(c.id); }
+      if(a.kind!=='return') return;
+      // settlements saved before batchId was recorded: find the batch by its note / product / qty
+      const b=a.batchId?d.batches.find(y=>y.id===a.batchId&&y.companyId===cid)
+        :d.batches.find(y=>y.companyId===cid&&y.productId===a.productId&&y.source==='manual'&&/^RETURN/.test(y.batchNo)&&String(y.note||'').includes('('+st.number+')')&&Math.abs(y.qty-a.qty)<0.0005&&!used.has(y.id));
+      if(!b||Math.abs(b.remaining-b.qty)>0.0005) throw new StoreError('settlement_stock');
+      used.add(b.id); d.batches=d.batches.filter(y=>y.id!==b.id); syncStock(d,cid,a.productId);
+    });
+    return touched;
+  }
+
   function transaction(mutator) {
     const draft = clone(read() || db);
     const result = mutator(draft);
@@ -238,12 +481,15 @@
     const orders = mine('orders').filter((o) => o.status === 'delivered'), purchases = mine('purchases'), products = mine('products');
     const unitCost = (pid, upTo) => { const buys = purchases.filter((x) => x.productId === pid && x.date <= upTo), q = sum(buys, (x) => x.qty), c = sum(buys, (x) => x.total); const p = products.find((x) => x.id === pid); return q ? c / q : num(p && p.costPrice); };
     const lineQty = (it) => num(it.acceptedQty != null ? it.acceptedQty : it.qty);
+    // Batch costing: a delivered line carries the cost of the batches it was drawn from; older lines fall back to the average purchase cost.
+    const lineCogs = (it) => it.cost != null ? num(it.cost) : lineQty(it) * unitCost(it.productId, end);
+    const lineWaste = (it) => it.wasteCost != null ? num(it.wasteCost) : num(it.wastageQty) * unitCost(it.productId, end);
     const inMonth = (x) => String(x.date || '').slice(0, 7) === month;
     /* ----- income statement (month) ----- */
     const mOrders = orders.filter(inMonth);
     const grossSales = sum(mOrders, (o) => o.subtotal), discounts = sum(mOrders, (o) => o.discount), netSales = Math.max(0, grossSales - discounts);
-    const cogs = sum(mOrders, (o) => sum(o.items || [], (it) => lineQty(it) * unitCost(it.productId, end)));
-    const wastage = sum(mOrders, (o) => sum(o.items || [], (it) => num(it.wastageQty) * unitCost(it.productId, end)));
+    const cogs = sum(mOrders, (o) => sum(o.items || [], lineCogs));
+    const wastage = sum(mOrders, (o) => sum(o.items || [], lineWaste));
     const salaries = sum(mine('salaryPayouts').filter((x) => x.month === month), (x) => x.netPayable);
     const utilityRows = mine('utilityCosts').filter((x) => x.month === month);
     const utilities = sum(utilityRows, (x) => x.amount);
@@ -265,12 +511,15 @@
     const receivables = sum(mine('customers'), (c) => num(c.openingDue)
       + sum(orders.filter((o) => o.customerId === c.id && upTo(o)), (o) => o.netBill != null ? o.netBill : o.total)
       - sum(mine('payments').filter((p) => p.customerId === c.id && upTo(p)), (p) => p.amount));
-    const inventory = sum(products, (p) => {
-      const later = d.orders.filter((o) => o.companyId === cid && ['out_for_delivery', 'delivered'].includes(o.status) && String(o.date || '') > end)
-        .reduce((n, o) => n + sum((o.items || []).filter((it) => it.productId === p.id), (it) => num(it.qty) - num(it.goodReturnQty)), 0);
-      const boughtLater = sum(purchases.filter((x) => x.productId === p.id && x.date > end), (x) => x.qty);
-      return Math.max(0, num(p.stock) - boughtLater + later) * unitCost(p.id, end);
-    });
+    // Stock at cost as at month end, batch by batch: what is on the shelf now, plus what later orders took out of each batch.
+    const laterOrders = d.orders.filter((o) => o.companyId === cid && ['out_for_delivery', 'delivered'].includes(o.status) && String(o.date || '') > end);
+    const outOfBatch = {}; let legacyLater = 0;
+    laterOrders.forEach((o) => (o.items || []).forEach((it) => {
+      const rows = o.status === 'delivered' && it.soldBatches ? (it.soldBatches || []).concat(it.wasteBatches || []) : (it.allocations || []);
+      if (!rows.length) legacyLater += num(it.qty) - num(it.goodReturnQty) > 0 ? (num(it.qty) - num(it.goodReturnQty)) * unitCost(it.productId, end) : 0;
+      rows.forEach((x) => { outOfBatch[x.batchId] = num(outOfBatch[x.batchId]) + num(x.qty); });
+    }));
+    const inventory = sum(mine('batches').filter((b) => String(b.date || '') <= end), (b) => (num(b.remaining) + num(outOfBatch[b.id])) * num(b.unitCost)) + legacyLater;
     const assets = mine('fixedAssets').filter((a) => String(a.purchaseDate || '') <= end);
     const fixedCost = sum(assets, (a) => a.purchaseCost);
     const accDep = sum(mine('depreciationEntries').filter((x) => mUpTo(x) && assets.some((a) => a.id === x.assetId)), (x) => x.amount);
@@ -279,8 +528,8 @@
     /* retained earnings = cumulative profit of all months up to `month` */
     const cOrders = orders.filter(upTo);
     const cNet = Math.max(0, sum(cOrders, (o) => o.subtotal) - sum(cOrders, (o) => o.discount));
-    const cCogs = sum(cOrders, (o) => sum(o.items || [], (it) => lineQty(it) * unitCost(it.productId, end)));
-    const cWaste = sum(cOrders, (o) => sum(o.items || [], (it) => num(it.wastageQty) * unitCost(it.productId, end)));
+    const cCogs = sum(cOrders, (o) => sum(o.items || [], lineCogs));
+    const cWaste = sum(cOrders, (o) => sum(o.items || [], lineWaste));
     const cExp = sum(mine('salaryPayouts').filter(mUpTo), (x) => x.netPayable) + sum(mine('utilityCosts').filter(mUpTo), (x) => x.amount) + sum(mine('depreciationEntries').filter(mUpTo), (x) => x.amount);
     const retained = cNet - cCogs - cWaste - cExp;
     const totalAssets = cashTotal + receivables + inventory + fixedNet, totalLiabilities = Math.max(0, payables);
@@ -382,12 +631,14 @@
   const FIELDS = {
     company: ['id', 'code', 'nameEn', 'nameBn', 'logo', 'address', 'addressBn', 'phone', 'email', 'printLanguage', 'paymentMethods', 'status', 'createdAt', 'updatedAt'],
     users: ['id', 'companyId', 'role', 'name', 'nameBn', 'phone', 'active', 'createdAt'], // passwords are never exported
-    products: ['id', 'companyId', 'sku', 'nameEn', 'nameBn', 'unit', 'price', 'stock', 'reorderLevel'],
+    products: ['id', 'companyId', 'sku', 'nameEn', 'nameBn', 'unit', 'price', 'stock', 'reorderLevel', 'priceHistory'],
+    batches: ['id', 'companyId', 'productId', 'batchNo', 'date', 'source', 'purchaseId', 'qty', 'remaining', 'unitCost', 'expiry', 'note', 'createdAt'],
     customers: ['id', 'companyId', 'shopEn', 'shopBn', 'contact', 'phone', 'area', 'areaBn', 'salesmanId', 'openingDue', 'due', 'routeDueDate', 'createdAt'],
     orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total'],
-    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy'],
+    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId'],
+    settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
-    purchases: ['id','companyId','number','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy'],
+    purchases: ['id','companyId','number','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy','batchId','batchNo'],
     supplierPayments: ['id','companyId','supplierId','purchaseId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
     employees: ['id','companyId','name','nameBn','phone','designation','role','joiningDate','baseSalary','paymentMethod','active','createdAt'],
     salaryAdvances: ['id','companyId','employeeId','date','amount','method','note','createdBy'],
@@ -399,12 +650,14 @@
     accountClosures: ['id','companyId','month','closedAt','closedBy']
   };
   /** Whitelists keys and coerces each value to a safe primitive. */
-  const NUMERIC = ['price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent'];
+  const NUMERIC = ['price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount'];
   function pick(row, keys) {
     const out = {};
     keys.forEach((k) => {
       const v = row[k];
-      if (k === 'items' || k === 'paymentMethods' || k === 'customDeductions') out[k] = clone(v || []);
+      if (k === 'items' || k === 'paymentMethods' || k === 'customDeductions' || k === 'priceHistory') out[k] = clone(v || []);
+      else if (k === 'orders' || k === 'adjustments' || k === 'shops' || k === 'history') out[k] = clone(Array.isArray(v) ? v : []); // settlement detail rows
+      else if (k === 'totals') out[k] = v && typeof v === 'object' ? clone(v) : {};
       else if (NUMERIC.includes(k)) out[k] = v;
       else if (k === 'active' || k === 'generated') out[k] = v === true;
       else if (v === null) out[k] = null;
@@ -419,7 +672,7 @@
   function parseBackup(data, payload) {
     const bad = (reason) => { throw new StoreError('import_invalid', { reason }); };
     if (!payload || typeof payload !== 'object' || payload.format !== BACKUP_FORMAT) bad('imp_format');
-    if (![1, 2, SCHEMA_VERSION].includes(payload.version)) bad('imp_version');
+    if (![1, 2, 3, SCHEMA_VERSION].includes(payload.version)) bad('imp_version');
     const rawCompany = payload.company;
     if (!rawCompany || typeof rawCompany !== 'object') bad('imp_structure');
     TENANT_TABLES.forEach((t) => {
@@ -462,14 +715,32 @@
     });
     if (tables.users.filter((u) => u.role === 'owner' && u.active).length > 1) bad('imp_records');
     tables.products.forEach((p) => { if (![p.price, p.stock, p.reorderLevel].every(isAmount)) bad('imp_records'); });
+    tables.batches.forEach((b) => {
+      if (!products.has(b.productId) || !isAmount(b.qty) || !isAmount(b.remaining) || !isAmount(b.unitCost) || b.remaining > b.qty + 0.0005 || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) bad('imp_records');
+      b.source = ['opening', 'purchase', 'manual'].includes(b.source) ? b.source : 'manual'; b.purchaseId = b.purchaseId || null; b.expiry = /^\d{4}-\d{2}-\d{2}$/.test(b.expiry || '') ? b.expiry : '';
+    });
+    tables.products.forEach((p) => { p.priceHistory = (Array.isArray(p.priceHistory) ? p.priceHistory : []).filter((h) => h && isAmount(h.price) && /^\d{4}-\d{2}-\d{2}$/.test(h.effectiveDate || '')).map((h) => ({ effectiveDate: h.effectiveDate, price: h.price })); });
     tables.customers.forEach((c) => { if (c.openingDue === undefined || c.openingDue === null) c.openingDue = c.due; if (!isAmount(c.due) || !isAmount(c.openingDue) || !users.has(c.salesmanId)) bad('imp_records'); });
+    tables.settlements.forEach((x) => {
+      const okDate = /^\d{4}-\d{2}-\d{2}$/.test(x.date || '');
+      if (!users.has(x.deliveryManId) || !okDate || !x.totals || typeof x.totals !== 'object') bad('imp_records');
+      x.orders = (Array.isArray(x.orders) ? x.orders : []).filter((o) => o && typeof o === 'object');
+      x.adjustments = (Array.isArray(x.adjustments) ? x.adjustments : []).filter((a) => a && typeof a === 'object');
+      x.shops = (Array.isArray(x.shops) ? x.shops : []).filter((a) => a && typeof a === 'object');
+      if (x.orders.some((o) => !orders.has(o.orderId) || !customers.has(o.customerId) || !isAmount(o.netBill) || !isAmount(o.paid))) bad('imp_records');
+      if (x.adjustments.some((a) => !customers.has(a.customerId) || !products.has(a.productId) || !isAmount(a.qty) || !isAmount(a.amount) || !['return', 'wastage'].includes(a.kind))) bad('imp_records');
+      if (x.shops.some((a) => !customers.has(a.customerId) || !isAmount(a.dueBefore) || !isAmount(a.dueAfter))) bad('imp_records');
+    });
     tables.orders.forEach((o) => {
+      if (o.status === 'approved') o.status = 'pending';
       if (!ORDER_STATUSES.includes(o.status) || !isAmount(o.total) || !/^\d{4}-\d{2}-\d{2}$/.test(o.date || '')) bad('imp_records');
       if (!customers.has(o.customerId) || !users.has(o.salesmanId) || (o.deliveryManId !== null && !users.has(o.deliveryManId))) bad('imp_records');
       if (!Array.isArray(o.items)) bad('imp_records');
       o.items = o.items.map((it) => {
         if (!it || !products.has(it.productId) || !isAmount(it.qty) || !isAmount(it.price)) bad('imp_records');
-        return { productId: it.productId, qty: it.qty, price: it.price };
+        const keep = {}; ['acceptedQty', 'goodReturnQty', 'wastageQty', 'cost', 'wasteCost'].forEach((k) => { if (isAmount(it[k])) keep[k] = it[k]; });
+        ['allocations', 'soldBatches', 'wasteBatches', 'returnBatches'].forEach((k) => { if (Array.isArray(it[k])) keep[k] = it[k].filter((x) => x && typeof x.batchId === 'string' && isAmount(x.qty) && isAmount(x.unitCost)).map((x) => ({ batchId: x.batchId, batchNo: text(x.batchNo, 40), qty: x.qty, unitCost: x.unitCost })); });
+        return Object.assign({ productId: it.productId, qty: it.qty, price: it.price }, keep);
       });
     });
     tables.payments.forEach((p) => {
@@ -540,7 +811,7 @@
     /** Only the signed-in user's own company rows, narrowed further by role. */
     tenantData() {
       const u = currentUserRaw();
-      const empty = { users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [] };
+      const empty = { users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [] };
       if (!u || !u.companyId) return empty;
       const mine = (t) => db[t].filter((r) => r.companyId === u.companyId);
       let products = mine('products'), customers = mine('customers'), orders = mine('orders'), payments = mine('payments');
@@ -557,7 +828,7 @@
         products = [];
       }
       if (!['owner', 'operator'].includes(u.role)) users = users.filter((x) => x.id === u.id);
-      return clone({ users: users.map(publicUser), products, customers, orders, payments, suppliers, purchases, supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures') });
+      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [] });
     },
 
     /* super admin */
@@ -703,7 +974,7 @@
         const oldPasswords = new Map(d.users.filter((u) => u.companyId === company.id).map((u) => [u.id, u.password]));
         tables.users.forEach((u) => { u.password = oldPasswords.get(u.id) || DEMO_PASSWORD; });
         d.companies = d.companies.filter((c) => c.id !== company.id).concat(company);
-        TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== company.id).concat(tables[t]); });
+        TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== company.id).concat(tables[t]); }); migrateBatches(d);
         logActivity(d, 'restored', company);
         return company;
       });
@@ -754,9 +1025,10 @@
         const total=qty*unitCost; if(input.method && !PAYMENT_METHODS.includes(input.method)) errors.method='err_required'; if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; } if(!Number.isFinite(paid)||paid<0||paid>total) errors.paid='err_required';
         const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        product.stock=Number(product.stock||0)+qty;
         const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),supplierId:supplier.id,productId:product.id,qty,unitCost,total,paid,due:total-paid,date,note:text(input.note,500),createdBy:u.id};
         d.purchases.push(purchase);
+        const batch=newBatch(d,{companyId:u.companyId,productId:product.id,batchNo:input.batchNo,date,source:'purchase',purchaseId:purchase.id,qty,unitCost,expiry:input.expiry,note:text(input.note,200)});
+        purchase.batchId=batch.id; purchase.batchNo=batch.batchNo; syncStock(d,u.companyId,product.id);
         if(paid>0) d.supplierPayments.push({id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:purchase.id,method:input.method||'cash',amount:paid,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:'Payment at purchase',createdBy:u.id});
         return purchase;
       });
@@ -777,6 +1049,78 @@
         const payment={id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:null,method,amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
         d.supplierPayments.push(payment); return payment;
       });
+    },
+
+    /* ------------------------------------------------ products & batches (owner) */
+    saveProduct(input) {
+      authorize('products.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const row=input.id?d.products.find(x=>x.id===input.id&&x.companyId===u.companyId):null;
+        if(input.id&&!row) throw new StoreError('validation');
+        const errors={}, sku=text(input.sku,60), nameEn=text(input.nameEn,120), price=Number(input.price), reorder=Number(input.reorderLevel||0);
+        if(!sku) errors.sku='err_required';
+        else if(d.products.some(x=>x.companyId===u.companyId&&x.id!==(row&&row.id)&&x.sku.toLowerCase()===sku.toLowerCase())) errors.sku='err_sku_taken';
+        if(!nameEn) errors.nameEn='err_required';
+        if(!Number.isFinite(price)||price<0) errors.price='err_required';
+        if(!Number.isFinite(reorder)||reorder<0) errors.reorderLevel='err_required';
+        let opening=null;
+        if(!row){
+          const qty=Number(input.openingStock||0), cost=Number(input.openingCost||0);
+          if(!Number.isFinite(qty)||qty<0) errors.openingStock='err_required';
+          if(!Number.isFinite(cost)||cost<0||(qty>0&&cost<=0)) errors.openingCost='err_required';
+          opening={qty,cost};
+        }
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const today=localDate(), unit=text(input.unit||'piece',30);
+        if(row){
+          if(Number(row.price)!==price){
+            if(!row.priceHistory||!row.priceHistory.length) row.priceHistory=[{effectiveDate:'0001-01-01',price:Number(row.price)}];
+            const same=row.priceHistory.find(h=>h.effectiveDate===today); if(same) same.price=price; else row.priceHistory.push({effectiveDate:today,price});
+          }
+          Object.assign(row,{sku,nameEn,nameBn:text(input.nameBn,120)||nameEn,unit,price,reorderLevel:reorder});
+          return row;
+        }
+        const p={id:uid('p'),companyId:u.companyId,sku,nameEn,nameBn:text(input.nameBn,120)||nameEn,unit,price,stock:0,reorderLevel:reorder,priceHistory:[{effectiveDate:'0001-01-01',price}]};
+        d.products.push(p);
+        if(opening.qty>0){
+          const date=/^\d{4}-\d{2}-\d{2}$/.test(input.openingDate||'')?input.openingDate:today;
+          newBatch(d,{companyId:u.companyId,productId:p.id,batchNo:input.openingBatchNo,date,source:'opening',qty:opening.qty,unitCost:opening.cost,expiry:input.openingExpiry,note:'Opening stock'});
+          syncStock(d,u.companyId,p.id);
+        }
+        return p;
+      });
+    },
+    /** Stock added without a supplier purchase (found stock, transfer-in, correction). Normal buying goes through createPurchase. */
+    addBatch(input) {
+      authorize('products.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const p=d.products.find(x=>x.id===input.productId&&x.companyId===u.companyId), qty=Number(input.qty), cost=Number(input.unitCost), errors={};
+        if(!p) errors.productId='err_required';
+        if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
+        if(!Number.isFinite(cost)||cost<=0) errors.unitCost='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        const b=newBatch(d,{companyId:u.companyId,productId:p.id,batchNo:input.batchNo,date,source:'manual',qty,unitCost:cost,expiry:input.expiry,note:text(input.note,200)});
+        syncStock(d,u.companyId,p.id); return b;
+      });
+    },
+    /** Profit batch by batch for deliveries dated from..to (YYYY-MM-DD, blank = open ended). Revenue is net of the order discount and excludes VAT. */
+    batchReport(from, to) {
+      const u=currentUserRaw(); if(!u||!u.companyId||!['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      const inR=x=>(!from||String(x.date)>=from)&&(!to||String(x.date)<=to);
+      const rows=new Map(); const get=b=>{ if(!rows.has(b.id)){ const p=db.products.find(x=>x.id===b.productId); rows.set(b.id,{batchId:b.id,batchNo:b.batchNo,productId:b.productId,sku:p?p.sku:'',nameEn:p?p.nameEn:'',nameBn:p?p.nameBn:'',date:b.date,source:b.source,qtyIn:b.qty,remaining:b.remaining,unitCost:b.unitCost,expiry:b.expiry||'',soldQty:0,revenue:0,cogs:0,wasteQty:0,wasteCost:0}); } return rows.get(b.id); };
+      const batchById=new Map(db.batches.filter(b=>b.companyId===u.companyId).map(b=>[b.id,b]));
+      batchById.forEach(b=>get(b));
+      db.orders.filter(o=>o.companyId===u.companyId&&o.status==='delivered'&&inR(o)).forEach(o=>{
+        const f=Number(o.subtotal)>0?Math.max(0,Number(o.subtotal)-Number(o.discount||0))/Number(o.subtotal):1;
+        (o.items||[]).forEach(it=>{
+          (it.soldBatches||[]).forEach(x=>{ const b=batchById.get(x.batchId); if(!b) return; const r=get(b); r.soldQty+=x.qty; r.cogs+=x.qty*x.unitCost; r.revenue+=x.qty*Number(it.price)*f; });
+          (it.wasteBatches||[]).forEach(x=>{ const b=batchById.get(x.batchId); if(!b) return; const r=get(b); r.wasteQty+=x.qty; r.wasteCost+=x.qty*x.unitCost; });
+        });
+      });
+      return clone([...rows.values()].map(r=>Object.assign(r,{profit:r.revenue-r.cogs-r.wasteCost,stockValue:r.remaining*r.unitCost})).sort((a,b)=>String(b.date).localeCompare(String(a.date))||a.batchNo.localeCompare(b.batchNo)));
     },
     previewImport(kind, rows) {
       if (kind && typeof kind === 'object') return this.previewBackup(kind); // company backup preview (Super Admin)
@@ -812,7 +1156,7 @@
       const preview=this.previewImport(kind,rows);
       return transaction(d=>{
         preview.valid.forEach(r=>{
-          if(kind==='products') d.products.push(Object.assign({id:uid('p'),companyId:u.companyId},r));
+          if(kind==='products') { const stock=r.stock, cost=Number(r.cost||r.costPrice||0)||0, bno=r.batchNo; const row=Object.assign({id:uid('p'),companyId:u.companyId},r,{stock:0}); delete row.cost; delete row.costPrice; delete row.batchNo; row.priceHistory=[{effectiveDate:'0001-01-01',price:row.price}]; d.products.push(row); if(stock>0){ newBatch(d,{companyId:u.companyId,productId:row.id,batchNo:bno,date:localDate(),source:'opening',qty:stock,unitCost:cost,note:'Opening stock (import)'}); syncStock(d,u.companyId,row.id); } }
           if(kind==='customers') { const salesman=d.users.find(x=>x.companyId===u.companyId&&x.role==='salesman'&&x.active); d.customers.push(Object.assign({id:uid('shop'),companyId:u.companyId,salesmanId:salesman?salesman.id:u.id},r)); }
           if(kind==='suppliers') d.suppliers.push(Object.assign({id:uid('sup'),companyId:u.companyId,createdAt:new Date().toISOString()},r));
         });
@@ -857,27 +1201,68 @@
 
     assignDelivery(orderId, deliveryManId) {
       const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
-      return transaction(d=>{const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status==='out_for_delivery') throw new StoreError('validation'); o.items.forEach(it=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); if(!p||Number(p.stock)<it.qty) throw new StoreError('validation',{stock:'err_stock'}); p.stock-=it.qty;}); o.deliveryManId=driver.id; o.status='out_for_delivery'; o.assignedAt=new Date().toISOString(); return o;});
+      return transaction(d=>{const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status==='out_for_delivery') throw new StoreError('validation'); o.items.forEach(it=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); const al=p?allocateFIFO(d,u.companyId,p.id,it.qty):null; if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al;}); o.deliveryManId=driver.id; o.status='out_for_delivery'; o.assignedAt=new Date().toISOString(); o.assignedDate=localDate(); return o;});
     },
+    /* Delivery man: record what was delivered / returned / wasted and the payment received, for his own order. */
     reconcileDelivery(orderId, input) {
       const u=currentUserRaw(); if(!u || u.role!=='delivery') throw new StoreError('forbidden');
       return transaction(d=>{
         const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId&&x.deliveryManId===u.id);
-        if(!o || !['out_for_delivery','approved'].includes(o.status)) throw new StoreError('validation');
-        let returned=0, wastage=0;
-        const lines=o.items.map((it,i)=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); const v=(input.lines||[])[i]||{}; const accepted=Math.max(0,Math.min(it.qty,Number(v.accepted ?? it.qty)||0)); const good=Math.max(0,Math.min(it.qty-accepted,Number(v.goodReturn)||0)); const waste=Math.max(0,Math.min(it.qty-accepted-good,Number(v.wastage)||0)); if(p)p.stock+=good; returned+=good*it.price; wastage+=waste*it.price; return Object.assign({},it,{acceptedQty:accepted,goodReturnQty:good,wastageQty:waste});});
-        const net=Math.max(0,Number(o.total)-returned-wastage); const paid=Math.max(0,Math.min(net,Number(input.paid)||0));
-        const customer=d.customers.find(x=>x.id===o.customerId&&x.companyId===u.companyId); if(!customer) throw new StoreError('validation');
-        const previousDue=Number(customer.due)||0; customer.due=Math.max(0,previousDue+net-paid);
-        o.items=lines; o.goodReturnValue=returned; o.wastageValue=wastage; o.netBill=net; o.paid=(Number(o.paid)||0)+paid; o.status='delivered'; o.reconciledAt=new Date().toISOString(); o.reconciledBy=u.id;
-        if(paid>0)d.payments.push({id:uid('pay'),companyId:u.companyId,orderId:o.id,customerId:o.customerId,method:PAYMENT_METHODS.includes(input.method)?input.method:'cash',amount:paid,date:localDate(),collectedBy:u.id,note:'Delivery collection'});
+        if(!o || o.status!=='out_for_delivery') throw new StoreError('validation');
+        const r=applyReconcile(d,u,o,input);
+        if(r.paid>0)d.payments.push({id:uid('pay'),companyId:u.companyId,orderId:o.id,customerId:o.customerId,method:r.method,amount:r.paid,date:localDate(),collectedBy:u.id,note:'Delivery collection'});
         return o;
+      });
+    },
+    /* Owner / operator: settle one delivery man's day in one go.
+       input = { deliveryManId, date, note, orders:[{orderId, lines:[{delivered,goodReturn,wastage}], paid, method}],
+                 adjustments:[{customerId, productId, kind:'return'|'wastage', qty, price}] }
+       Orders: same rules as reconcileDelivery. Adjustments = old-sale return / wastage for any shop and product: the amount is
+       deducted from the shop's due (never below 0), returned stock goes back as a new batch, wastage is only recorded as a loss.
+       The whole day is stored as one settlement against the delivery man. */
+    settleDelivery(input) {
+      const u=currentUserRaw(); if(!u || !['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const cid=u.companyId;
+        const driver=d.users.find(x=>x.id===(input||{}).deliveryManId&&x.companyId===cid&&x.role==='delivery'); if(!driver) throw new StoreError('validation');
+        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        const company=findCompany(d,cid), seq=d.settlements.filter(x=>x.companyId===cid).length+1;
+        const st={id:uid('stl'),companyId:cid,number:(company.code||'STL')+'-S'+String(seq).padStart(4,'0'),deliveryManId:driver.id,date,createdAt:new Date().toISOString(),createdBy:u.id,note:text(input.note,500),orders:[],adjustments:[],shops:[],totals:{}};
+        applySettlementBody(d,u,driver,date,input,st);
+        d.settlements.push(st);
+        return st;
+      });
+    },
+    /* OWNER ONLY (the operator can create settlements but never change them). Editing = undo the saved settlement completely
+       (reverseSettlement), then apply the new numbers (applySettlementBody) in the same transaction, so a failure changes nothing.
+       The settlement keeps its id, number, date and delivery man; editedAt / editedBy / editCount and the previous version are recorded.
+       input = { note, orders:[{orderId, lines, paid, method}], adjustments:[...] } (same shape as settleDelivery). */
+    updateSettlement(settlementId, input) {
+      const u=currentUserRaw(); if(!u || u.role!=='owner' || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const cid=u.companyId;
+        const st=d.settlements.find(x=>x.id===settlementId&&x.companyId===cid); if(!st) throw new StoreError('not_found');
+        const driver=d.users.find(x=>x.id===st.deliveryManId&&x.companyId===cid&&x.role==='delivery'); if(!driver) throw new StoreError('validation');
+        const before={at:new Date().toISOString(),by:u.id,totals:clone(st.totals||{}),orders:clone(st.orders||[]),adjustments:clone(st.adjustments||[]),note:st.note||''};
+        const touched=reverseSettlement(d,u,st);
+        st.orders=[]; st.adjustments=[]; st.shops=[]; st.totals={};
+        applySettlementBody(d,u,driver,st.date,input||{},st);
+        // a shop that was touched only by the undo (e.g. its order was left out) must not stay below zero
+        touched.forEach(id=>{ const c=d.customers.find(x=>x.id===id); if(c&&Number(c.due)<0) c.due=0; });
+        if(input && input.note!==undefined) st.note=text(input.note,500);
+        st.editedAt=before.at; st.editedBy=u.id; st.editCount=(Number(st.editCount)||0)+1;
+        st.history=(Array.isArray(st.history)?st.history:[]).concat([before]).slice(-20);
+        return st;
       });
     },
     /* Customer / retail shop directory (company-scoped). `due` is the live outstanding balance; `openingDue` is what the shop owed when it was added. */
     saveCustomer(input) {
-      authorize('customers.manage');
-      const u = currentUserRaw(); if (!u || !u.companyId) throw new StoreError('forbidden');
+      const u = currentUserRaw();
+      const isRep = !!u && u.role === 'salesman';
+      authorize(isRep ? 'customers.create' : 'customers.manage');
+      if (!u || !u.companyId) throw new StoreError('forbidden');
+      // A sales representative can only add a NEW shop, always assigned to themself, with no opening due.
+      if (isRep) { if (input.id) throw new StoreError('forbidden'); input = Object.assign({}, input, { salesmanId: u.id, openingDue: 0 }); }
       return transaction((d) => {
         const row = input.id ? d.customers.find((x) => x.id === input.id && x.companyId === u.companyId) : null;
         if (input.id && !row) throw new StoreError('not_found');
@@ -960,8 +1345,9 @@
       const company=findCompany(db,u.companyId), methods=(company.paymentMethods||[]).slice();
       const orders=db.orders.filter(x=>x.companyId===u.companyId&&x.status==='delivered'&&String(x.date||'').slice(0,7)===month);
       const netSales=orders.reduce((sum,o)=>sum+Math.max(0,Number(o.subtotal||0)-Number(o.discount||0)),0);
-      const cogs=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const qty=Number(it.acceptedQty!=null?it.acceptedQty:it.qty)||0;const buys=db.purchases.filter(x=>x.companyId===u.companyId&&x.productId===it.productId&&x.date<=end);const q=buys.reduce((a,x)=>a+Number(x.qty||0),0),cost=buys.reduce((a,x)=>a+Number(x.total||0),0);const unit=q?cost/q:Number(p&&p.costPrice||0);return n+qty*unit;},0),0);
-      const wastage=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const buys=db.purchases.filter(x=>x.companyId===u.companyId&&x.productId===it.productId&&x.date<=end);const q=buys.reduce((a,x)=>a+Number(x.qty||0),0),cost=buys.reduce((a,x)=>a+Number(x.total||0),0);const unit=q?cost/q:Number(p&&p.costPrice||0);return n+Number(it.wastageQty||0)*unit;},0),0);
+      const unitAvg=(it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const buys=db.purchases.filter(x=>x.companyId===u.companyId&&x.productId===it.productId&&x.date<=end);const q=buys.reduce((a,x)=>a+Number(x.qty||0),0),c=buys.reduce((a,x)=>a+Number(x.total||0),0);return q?c/q:Number(p&&p.costPrice||0);};
+      const cogs=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>n+(it.cost!=null?Number(it.cost):Number(it.acceptedQty!=null?it.acceptedQty:it.qty||0)*unitAvg(it)),0),0);
+      const wastage=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>n+(it.wasteCost!=null?Number(it.wasteCost):Number(it.wastageQty||0)*unitAvg(it)),0),0);
       const salaries=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);
       const advances=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);
       const utilities=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
