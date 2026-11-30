@@ -27,6 +27,7 @@ Super Admin: 01700000000
 | `build/` | `input.css` (design system source), `tailwind.config.js`, `package.json` |
 | `vendor/` | jQuery 3.7.1, Select2 4.1.0-rc.0, Flatpickr 4.6.13 (+ Bangla locale), Alpine 3.14.9 |
 | `fonts/` | Plus Jakarta Sans (English) and Hind Siliguri (Bangla), self-hosted |
+| `js/journal.js` | `DealerJournal`: double-entry journal (chart of accounts, posting rules, sync, trial balance, report reconciliation) |
 | `js/store.js` | `DealerAppStore`: seed, auth, permissions, tenant scoping, supplier/purchase/import operations, backup/restore |
 | `js/i18n.js` | EN/BN dictionary, Taka, number and date formatting |
 | `js/app.js` | Alpine component (UI state and actions), XLSX/CSV import preview |
