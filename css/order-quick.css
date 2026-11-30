@@ -43,3 +43,13 @@
 @media (max-width:640px){
   .flatpickr-calendar.open{position:fixed!important;top:50%!important;left:50%!important;right:auto!important;bottom:auto!important;transform:translate(-50%,-50%)!important;width:min(328px,calc(100vw - 24px))!important;max-height:90vh;overflow-y:auto}
 }
+
+.oq-walk{display:flex;gap:.3rem;margin-bottom:.45rem;background:#eef1f6;border-radius:12px;padding:.2rem}
+.oq-walk button{flex:1;min-height:34px;border-radius:10px;font-size:.82rem;font-weight:700;color:#5b6577}
+.oq-walk button.on{background:#fff;color:#14706b;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.oq-pay{padding:.4rem 0 .1rem}
+.oq-payrow{display:flex;align-items:flex-end;gap:.5rem}
+.oq-payrow .oq-f{flex:1;min-width:0}
+.oq-method{flex:1.2;min-width:0}
+.oq-dueinfo{margin:.3rem 0 0;font-size:.78rem;font-weight:700;color:#b45309}
+.ox-adjline{margin:.4rem 0 0;font-size:.78rem;color:#5b6577}

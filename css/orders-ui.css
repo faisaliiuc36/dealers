@@ -54,3 +54,6 @@
 }
 @media (max-width:860px){.ox-tiles{display:flex;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:.3rem}.ox-tile{flex:0 0 8.3rem;scroll-snap-align:start;padding:.55rem .7rem}.ox-tn{font-size:1.2rem}}
 @media print{.ox-tiles,.ox-actions{display:none}}
+
+.ox-card.ox-focus{border-color:#168b80!important;box-shadow:0 0 0 4px rgba(22,139,128,.28),0 10px 24px -12px rgba(22,139,128,.6);animation:ox-pulse 1.2s ease-in-out 3}
+@keyframes ox-pulse{50%{box-shadow:0 0 0 8px rgba(22,139,128,.12),0 10px 24px -12px rgba(22,139,128,.6)}}
