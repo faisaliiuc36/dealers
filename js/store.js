@@ -19,15 +19,26 @@
 
   const ROLES = ['super_admin', 'owner', 'operator', 'salesman', 'delivery'];
   const COMPANY_ROLES = ROLES.slice(1);
+  const WASTAGE_CAUSES = ['expired', 'damaged_handling', 'water_damage', 'pests', 'broken_packaging', 'lost_theft', 'bad_quality', 'other'];
   const PAYMENT_METHODS = ['cash', 'bkash', 'nagad', 'rocket', 'cheque', 'bank_transfer'];
+  /* Types that can have several accounts. A money record stores either the plain type ('bkash') or 'type:accountId' ('bkash:pa_x1'). */
+  const ACCOUNT_TYPES = ['bkash', 'nagad', 'rocket', 'bank_transfer'];
+  function isMethod(v, accts) {
+    const str = String(v == null ? '' : v), i = str.indexOf(':'), type = i < 0 ? str : str.slice(0, i);
+    if (!PAYMENT_METHODS.includes(type)) return false;
+    if (i < 0) return true;
+    if (!ACCOUNT_TYPES.includes(type)) return false;
+    const id = str.slice(i + 1);
+    return (accts || (db && db.paymentAccounts) || []).some((a) => a.id === id && a.method === type);
+  }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
   const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
-  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements'];
+  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'];
 
   const PERMISSIONS = {
     super_admin: ['platform.view', 'companies.manage', 'backup.manage', 'owners.manage'],
-    owner: ['employee.manage', 'company.view', 'team.view', 'products.view', 'products.manage', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'imports.manage'],
-    operator: ['products.view', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'suppliers.manage', 'purchases.manage', 'imports.manage'],
+    owner: ['accounts.manage', 'employee.manage', 'company.view', 'team.view', 'products.view', 'products.manage', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'imports.manage', 'stock.view', 'stock.manage'],
+    operator: ['products.view', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'suppliers.manage', 'purchases.manage', 'imports.manage', 'stock.view', 'stock.manage'],
     salesman: ['products.view', 'customers.view_own', 'customers.create', 'orders.view_own', 'payments.view_own'],
     delivery: ['deliveries.view_own', 'payments.view_own']
   };
@@ -85,8 +96,9 @@
   function newBatch(d, o) {
     const p = d.products.find((x) => x.id === o.productId && x.companyId === o.companyId) || {};
     const existing = batchesOf(d, o.companyId, o.productId);
-    const stamp = String(o.date || localDate()).replace(/-/g, '').slice(2);
-    let no = text(o.batchNo, 40) || ((p.sku || 'B') + '-' + stamp + '-' + String(existing.length + 1).padStart(2, '0'));
+    // Default names are B1, B2, B3 … per product (next number after the highest B-number already used).
+    const topNo = existing.reduce((m, b) => { const k = /^B-?(\d+)$/i.exec(String(b.batchNo || '')); return k ? Math.max(m, parseInt(k[1], 10)) : m; }, 0);
+    let no = text(o.batchNo, 40) || ('B' + (topNo + 1));
     if (existing.some((b) => b.batchNo.toLowerCase() === no.toLowerCase())) no = no + '-' + (existing.length + 1);
     const b = { id: o.id || uid('bat'), companyId: o.companyId, productId: o.productId, batchNo: no, date: o.date || localDate(), source: o.source || 'manual',
       purchaseId: o.purchaseId || null, qty: r3(o.qty), remaining: r3(o.remaining != null ? o.remaining : o.qty), unitCost: Number(o.unitCost) || 0,
@@ -122,6 +134,40 @@
     });
     return { sold, back, lost };
   }
+  /* ------------------------------------------------------- warehouse wastage & supplier returns (both take stock out of one batch) */
+  function adjustBatch(d, input, kind) {
+    const u = currentUserRaw(); if (!u || !u.companyId) throw new StoreError('forbidden');
+    const cid = u.companyId, b = d.batches.find((x) => x.id === input.batchId && x.companyId === cid);
+    if (!b) throw new StoreError('not_found');
+    const errors = {}, note = text(input.note, 300), today = localDate();
+    let qty = Number(input.qty), cause = '', supplierId = '', purchaseId = '';
+    if (!Number.isFinite(qty) || qty <= 0) errors.qty = 'err_required';
+    else if (qty > b.remaining + 0.0005) errors.qty = 'err_qty_over_batch';
+    else qty = Math.min(qty, b.remaining);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ? input.date : today;
+    if (date > today) errors.date = 'err_required';
+    if (kind === 'wastage') {
+      cause = text(input.cause, 40);
+      if (!WASTAGE_CAUSES.includes(cause)) errors.cause = 'err_required';
+      else if (cause === 'other' && !note) errors.note = 'err_required';
+    } else {
+      const pur = b.purchaseId ? d.purchases.find((x) => x.id === b.purchaseId && x.companyId === cid) : null;
+      const sup = pur ? d.suppliers.find((x) => x.id === pur.supplierId && x.companyId === cid) : null;
+      if (!pur || !sup) throw new StoreError('return_no_supplier');
+      if (input.supplierId && input.supplierId !== sup.id) throw new StoreError('return_wrong_supplier');
+      supplierId = sup.id; purchaseId = pur.id;
+    }
+    if (Object.keys(errors).length) throw new StoreError('validation', errors);
+    if (d.accountClosures.some((x) => x.companyId === cid && x.month === date.slice(0, 7))) throw new StoreError('account_closed');
+    qty = r3(qty);
+    b.remaining = r3(b.remaining - qty);
+    syncStock(d, cid, b.productId);
+    const row = { id: uid('adj'), companyId: cid, kind, batchId: b.id, batchNo: b.batchNo, productId: b.productId, qty, unitCost: b.unitCost, amount: Math.round(qty * b.unitCost * 100) / 100,
+      date, cause, note, supplierId, purchaseId, createdBy: u.id, createdAt: new Date().toISOString() };
+    d.stockAdjustments.push(row);
+    return row;
+  }
+
   /** Gives every product that has stock but no batch (older data, imports, restored backups) one opening batch. */
   function migrateBatches(d) {
     if (!Array.isArray(d.batches)) d.batches = [];
@@ -140,16 +186,17 @@
     const now = new Date().toISOString();
     const db = {
       schemaVersion: SCHEMA_VERSION,
-      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], accountReports: [], accountOpening: [], activity: []
+      journal: [], journalMeta: [],
+      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [], accountReports: [], accountOpening: [], activity: []
     };
 
     db.users.push({ id: 'u_super', companyId: null, role: 'super_admin', name: 'System Administrator', nameBn: 'সিস্টেম অ্যাডমিন', phone: '01700000000', password: DEMO_PASSWORD, active: true, createdAt: now });
 
-    // One dealer only: Alam Enterprise (distributor for Meghna Group of Industries). Products are the Meghna Group items from the printed cash memo / daily hisab (demo prices and stock are placeholders: owner sets real ones); shops are added by the owner / operator.
+    // One dealer only: Alam Enterprise (distributor for Meghna Group of Industries). Products are the Meghna Group items from the printed cash memo / daily hisab (demo prices and stock are placeholders: owner sets real ones); everything else (shops, orders, payments, stock) starts empty and is created by the user.
     const tenants = [
       {
         key: 'ae',
-        company: { code: 'AE', nameEn: 'Alam Enterprise', nameBn: 'আলম এন্টারপ্রাইজ', address: 'G.E.M Gate, North Patenga, Chattogram', addressBn: 'জি.ই.এম গেইট, উত্তর পতেঙ্গা, চট্টগ্রাম', phone: '01688-251870', email: '', printLanguage: 'bn', paymentMethods: ['cash', 'bkash', 'nagad', 'cheque', 'bank_transfer'] },
+        company: { code: 'AE', nameEn: 'Alam Enterprise', nameBn: 'আলম এন্টারপ্রাইজ', address: 'G.E.M Gate, North Patenga, Chattogram', addressBn: 'জি.ই.এম গেইট, উত্তর পতেঙ্গা, চট্টগ্রাম', phone: '01688-251870', email: '', printLanguage: 'bn', paymentMethods: ['cash'] },
         users: [
           ['owner', 'Owner', 'মালিক', '01800000001'],
           ['operator', 'Operator', 'অপারেটর', '01800000002'],
@@ -196,17 +243,6 @@
           ['MGI-037', "Green Tea 37.5 g (24 pcs/carton)", "গ্রীন টি ৩৭.৫ গ্রাম (২৪ পিস/কার্টন)", 'carton', 1100, 150, 5],
           ['MGI-038', "Maida Super 25 kg (1 bag)", "ময়দা সুপার ২৫ কেজি (১ ব্যাগ)", 'bag', 2100, 150, 5],
           ['MGI-039', "Maida Harek 25 kg (1 bag)", "ময়দা হরেক ২৫ কেজি (১ ব্যাগ)", 'bag', 2000, 150, 5]
-        ],
-        customers: [
-          // [shopEn, shopBn, contact, phone, area, areaBn, salesman index, seeded due (opening), route due offset]
-          ['Rahim Store', 'রহিম স্টোর', 'Abdur Rahim', '01711000001', 'Patenga', 'পতেঙ্গা', 0, 12000],
-          ['Karim General Store', 'করিম জেনারেল স্টোর', 'Abdul Karim', '01811000002', 'Halishahar', 'হালিশহর', 0, 0],
-          ['Sumi Mini Mart', 'সুমি মিনি মার্ট', 'Sumi Akter', '01911000003', 'Agrabad', 'আগ্রাবাদ', 0, 25000],
-          ['Hasan Traders', 'হাসান ট্রেডার্স', 'Hasan Ali', '01611000004', 'Chawkbazar', 'চকবাজার', 0, 4500],
-          ['New Bismillah Store', 'নিউ বিসমিল্লাহ স্টোর', 'Nurul Islam', '01511000005', 'Bakalia', 'বাকলিয়া', 0, 0],
-          ['Mayer Doa Bhandar', 'মায়ের দোয়া ভান্ডার', 'Shafiq Uddin', '01311000006', 'Kalurghat', 'কালুরঘাট', 0, 8000],
-          ['City Super Shop', 'সিটি সুপার শপ', 'Jahangir Alam', '01711000007', 'GEC Circle', 'জিইসি সার্কেল', 0, 40000],
-          ['Bhai Bhai Store', 'ভাই ভাই স্টোর', 'Salam Mia', '01811000008', 'Pahartali', 'পাহাড়তলী', 0, 0]
         ]
       }
     ];
@@ -217,92 +253,10 @@
 
       const users = tn.users.map((u, i) => ({ id: `u_${tn.key}_${i + 1}`, companyId: cid, role: u[0], name: u[1], nameBn: u[2], phone: u[3], password: DEMO_PASSWORD, active: true, createdAt: now }));
       db.users.push(...users);
-      const sales = users.filter((u) => u.role === 'salesman');
-      const driver = users.find((u) => u.role === 'delivery');
 
       const products = tn.products.map((p, i) => ({ id: `p_${tn.key}_${i + 1}`, companyId: cid, sku: p[0], nameEn: p[1], nameBn: p[2], unit: p[3], price: p[4], stock: 0, reorderLevel: p[6] }));
       db.products.push(...products);
-      const seedStock = tn.products.map((p) => p[5]);
-
-      const customers = tn.customers.map((c, i) => ({ id: `s_${tn.key}_${i + 1}`, companyId: cid, shopEn: c[0], shopBn: c[1], contact: c[2], phone: c[3], area: c[4], areaBn: c[5], salesmanId: sales[c[6]].id, due: c[7], openingDue: c[7], routeDueDate: localDate(i % 3), createdAt: new Date().toISOString() }));
-      db.customers.push(...customers);
-
-      // One order of every kind, oldest first. cu = customer, it = [[product, qty], …], disc/vat = [mode, value], good/waste = per line, paid = amount collected on delivery.
-      const plan = [
-        { d: -9, st: 'delivered', cu: 0, it: [[0, 10], [7, 20], [12, 15]], paid: 'full', method: 'cash' },
-        { d: -8, st: 'delivered', cu: 2, it: [[3, 12], [13, 4], [24, 6]], disc: ['percent', 5], paid: 'part', method: 'bkash' },
-        { d: -7, st: 'delivered', cu: 3, it: [[26, 8], [27, 5], [30, 3]], vat: ['percent', 5], paid: 'none' },
-        { d: -6, st: 'delivered', cu: 6, it: [[18, 3], [19, 6], [20, 10], [21, 12]], disc: ['amount', 500], vat: ['percent', 5], paid: 'full', method: 'cheque' },
-        { d: -5, st: 'delivered', cu: 1, it: [[1, 10], [4, 8], [8, 10]], good: [0, 2, 0], paid: 'full', method: 'nagad' },
-        { d: -4, st: 'delivered', cu: 5, it: [[14, 6], [15, 8], [16, 10]], waste: [0, 2, 1], paid: 'part', method: 'cash' },
-        { d: -3, st: 'delivered', cu: 7, it: [[37, 2], [38, 2], [35, 6]], good: [0, 1, 0], waste: [1, 0, 0], disc: ['percent', 3], paid: 'full', method: 'bank_transfer' },
-        { d: -3, st: 'cancelled', cu: 4, it: [[2, 5], [5, 5]], note: 'Shop closed for holiday' },
-        { d: -2, st: 'delivered', cu: 0, it: [[28, 4], [29, 4], [31, 6]], paid: 'part', method: 'cash' },
-        { d: -2, st: 'out_for_delivery', cu: 2, it: [[6, 10], [9, 25], [10, 20]] },
-        { d: -1, st: 'out_for_delivery', cu: 6, it: [[22, 2], [33, 5], [34, 5]], disc: ['percent', 2] },
-        { d: -1, st: 'pending', cu: 3, it: [[11, 12], [17, 10]] },
-        { d: -1, st: 'cancelled', cu: 7, it: [[36, 3]] },
-        { d: 0, st: 'pending', cu: 1, it: [[32, 6], [25, 4]], vat: ['percent', 5] },
-        { d: 0, st: 'pending', cu: 5, it: [[0, 6], [3, 6], [7, 10]] },
-        { d: 0, st: 'pending', cu: 4, it: [[26, 6], [27, 6], [28, 3], [29, 3]], disc: ['percent', 5] },
-        { d: 0, st: 'pending', cu: 7, it: [[23, 10], [24, 5], [12, 20]] }
-      ];
-      // Stock: two batches per product (older = cheaper), sized so today's stock = 150 after the seeded deliveries.
-      const usedQty = products.map(() => 0);
-      plan.forEach((o) => { if (['out_for_delivery', 'delivered'].includes(o.st)) o.it.forEach(([pi, q]) => { usedQty[pi] += q; }); });
-      products.forEach((p, pi) => {
-        const total = seedStock[pi] + usedQty[pi];
-        if (total <= 0) return;
-        const cost = Math.round(p.price * (0.76 + 0.03 * (pi % 4)));
-        const first = Math.round(total * 0.6);
-        newBatch(db, { companyId: cid, productId: p.id, batchNo: 'B-01', date: localDate(-60), source: 'opening', qty: first, unitCost: cost, note: 'Opening stock' });
-        newBatch(db, { companyId: cid, productId: p.id, batchNo: 'B-02', date: localDate(-20), source: 'manual', qty: total - first, unitCost: Math.round(cost * 1.06) });
-        syncStock(db, cid, p.id);
-      });
-      plan.forEach((o, i) => {
-        const customer = customers[o.cu];
-        const items = o.it.map(([pi, qty]) => ({ productId: products[pi].id, qty, price: products[pi].price }));
-        const subtotal = items.reduce((n, it) => n + it.qty * it.price, 0);
-        const dm = o.disc ? o.disc[0] : 'percent', vm = o.vat ? o.vat[0] : 'percent';
-        const discount = o.disc ? (dm === 'amount' ? Math.min(subtotal, o.disc[1]) : subtotal * o.disc[1] / 100) : 0;
-        const vat = o.vat ? (vm === 'amount' ? o.vat[1] : (subtotal - discount) * o.vat[1] / 100) : 0;
-        const total = Math.max(0, subtotal - discount + vat);
-        const out = ['out_for_delivery', 'delivered'].includes(o.st);
-        const order = {
-          id: `o_${tn.key}_${i + 1}`, companyId: cid, number: `${tn.company.code}-${1001 + i}`, date: localDate(o.d),
-          customerId: customer.id, salesmanId: customer.salesmanId, deliveryManId: out ? driver.id : null,
-          status: o.st, items, subtotal, discount, discountMode: dm, vat, vatMode: vm, total, note: o.note || '', createdAt: new Date().toISOString()
-        };
-        if (out) order.assignedAt = new Date().toISOString();
-        if (out) items.forEach((it) => { it.allocations = allocateFIFO(db, cid, it.productId, it.qty); });
-        if (o.st === 'delivered') {
-          let returned = 0, wastage = 0;
-          items.forEach((it, li) => {
-            const good = (o.good || [])[li] || 0, waste = (o.waste || [])[li] || 0, accepted = it.qty - good - waste;
-            const sp = splitAlloc(it.allocations, accepted, good);
-            sp.back.forEach((x) => { const b = db.batches.find((y) => y.id === x.batchId); if (b) b.remaining = r3(b.remaining + x.qty); });
-            syncStock(db, cid, it.productId);
-            Object.assign(it, { acceptedQty: accepted, goodReturnQty: good, wastageQty: waste, soldBatches: sp.sold, returnBatches: sp.back, wasteBatches: sp.lost, cost: allocCost(sp.sold), wasteCost: allocCost(sp.lost) });
-            returned += good * it.price; wastage += waste * it.price;
-          });
-          const net = Math.max(0, total - returned - wastage);
-          const paid = o.paid === 'full' ? net : o.paid === 'part' ? Math.round(net * 0.5) : 0;
-          Object.assign(order, { goodReturnValue: returned, wastageValue: wastage, netBill: net, paid, reconciledAt: new Date().toISOString(), reconciledBy: driver.id });
-          if (paid > 0) {
-            const pay = { id: `m_${tn.key}_${i + 1}`, companyId: cid, orderId: order.id, customerId: customer.id, method: o.method || 'cash', amount: paid, date: order.date, collectedBy: driver.id, note: 'Delivery collection' };
-            if (pay.method === 'cheque') Object.assign(pay, { chequeNo: 'CHQ-' + (4400 + i), chequeDate: order.date });
-            db.payments.push(pay);
-          }
-          customer.due = (Number(customer.due) || 0) + net - paid;
-        }
-        db.orders.push(order);
-      });
-      // Separate due collections by the sales rep (not tied to one order).
-      [[0, 5000, 'cash', -2], [5, 3000, 'bkash', -1], [6, 10000, 'bank_transfer', 0], [2, 2500, 'nagad', 0]].forEach(([ci, amount, method, off], k) => {
-        const c = customers[ci], amt = Math.min(amount, Number(c.due) || 0); if (amt <= 0) return;
-        db.payments.push({ id: `m_${tn.key}_s${k + 1}`, companyId: cid, orderId: null, customerId: c.id, method, amount: amt, date: localDate(off), collectedBy: sales[0].id, note: 'Due collection' });
-        c.due -= amt;
-      });
+      // Only the product list is pre-loaded. Shops, orders, payments, stock batches and everything else start empty: the owner / operator creates them.
     });
 
     return db;
@@ -330,7 +284,12 @@
         parsed.suppliers = Array.isArray(parsed.suppliers) ? parsed.suppliers : [];
         parsed.purchases = Array.isArray(parsed.purchases) ? parsed.purchases : [];
         parsed.supplierPayments = Array.isArray(parsed.supplierPayments) ? parsed.supplierPayments : [];
-        ['employees','salaryAdvances','salaryPayouts','utilityTemplates','utilityCosts','fixedAssets','depreciationEntries','accountClosures','settlements','accountReports','accountOpening'].forEach(k => parsed[k] = Array.isArray(parsed[k]) ? parsed[k] : []);
+        parsed.supplierRefunds = Array.isArray(parsed.supplierRefunds) ? parsed.supplierRefunds : [];
+        parsed.paymentAccounts = Array.isArray(parsed.paymentAccounts) ? parsed.paymentAccounts : [];
+        parsed.journal = Array.isArray(parsed.journal) ? parsed.journal : [];
+        parsed.journalMeta = Array.isArray(parsed.journalMeta) ? parsed.journalMeta : [];
+        ['accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'].forEach((t) => { parsed[t] = Array.isArray(parsed[t]) ? parsed[t] : []; });
+        ['employees','salaryAdvances','salaryPayouts','utilityTemplates','utilityCosts','fixedAssets','depreciationEntries','accountClosures','settlements','stockAdjustments','accountReports','accountOpening'].forEach(k => parsed[k] = Array.isArray(parsed[k]) ? parsed[k] : []);
         // v3: every shop carries an opening balance (older shops: their balance at upgrade time) and a created date.
         (Array.isArray(parsed.customers) ? parsed.customers : []).forEach((c) => {
           if (!Number.isFinite(Number(c.openingDue)) || c.openingDue === '' || c.openingDue == null) c.openingDue = Number(c.due) || 0;
@@ -359,7 +318,7 @@
   function applyReconcile(d, u, o, input) {
     const num=(v,def)=>{ const n=Number(v===undefined||v===null||v===''?def:v); return Number.isFinite(n)?n:0; };
     input = input || {};
-    if (input.paid && Number(input.paid) > 0 && input.method && !PAYMENT_METHODS.includes(input.method)) throw new StoreError('validation');
+    if (input.paid && Number(input.paid) > 0 && input.method && !isMethod(input.method)) throw new StoreError('validation');
     const cid = u.companyId;
     let returned=0, wastage=0, short=0, soldValue=0;
     const lines=o.items.map((it,i)=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===cid); const v=(input.lines||[])[i]||{};
@@ -386,7 +345,7 @@
     const customer=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!customer) throw new StoreError('validation');
     customer.due=Math.round(Math.max(0,(Number(customer.due)||0)+net-paid)*100)/100;
     o.items=lines; o.goodReturnValue=returned; o.wastageValue=wastage; o.undeliveredValue=short; o.netBill=net; o.paid=(Number(o.paid)||0)+paid; o.status='delivered'; o.reconciledAt=new Date().toISOString(); o.reconciledBy=u.id;
-    return { net, paid, returned, wastage, short, soldValue, method: PAYMENT_METHODS.includes(input.method)?input.method:'cash' };
+    return { net, paid, returned, wastage, short, soldValue, method: isMethod(input.method)?input.method:'cash' };
   }
 
   /* ---- Delivery settlement: shared by "save" and "edit" -------------------------------------------------
@@ -464,53 +423,156 @@
     return touched;
   }
 
+  /** Builds one order object (not saved) from form input: lines, discount, VAT, total. Shared by createOrder and directSell. */
+  function makeOrder(d, u, input, customer) {
+    const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+    const items=(input.items||[]).map(it=>{
+      const p=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId);
+      const qty=Number(it.qty), price=Number(it.price);
+      if(!p || !Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) throw new StoreError('validation',{items:'err_required'});
+      return {productId:p.id,qty,price};
+    }).filter(x=>x.qty>0);
+    if(!items.length) throw new StoreError('validation',{items:'err_required'});
+    const subtotal=items.reduce((n,x)=>n+x.qty*x.price,0);
+    const pct=(v)=>Math.max(0,Math.min(100,Number(v)||0));
+    const discountMode=input.discountMode==='amount'?'amount':'percent', vatMode=input.vatMode==='amount'?'amount':'percent';
+    const discount=discountMode==='amount'?Math.max(0,Math.min(subtotal,Number(input.discount)||0)):subtotal*pct(input.discount)/100;
+    const taxable=Math.max(0,subtotal-discount);
+    const vat=vatMode==='amount'?Math.max(0,Number(input.vat)||0):taxable*pct(input.vat)/100;
+    const total=Math.max(0,taxable+vat);
+    const order={id:uid('o'),companyId:u.companyId,number:(findCompany(d,u.companyId).code||'INV')+'-'+Date.now().toString().slice(-8),date,customerId:customer.id,salesmanId:u.role==='salesman'?u.id:(customer.salesmanId||u.id),deliveryManId:null,status:'pending',items,subtotal,discount,discountMode,vat,vatMode,total,note:text(input.note,500),createdAt:new Date().toISOString()};
+    assertOpenMonth(d,u.companyId,date);
+    return order;
+  }
+
   function transaction(mutator) {
     const draft = clone(read() || db);
     const result = mutator(draft);
+    // Post the journal for the signed-in user's company after every change. A journal problem must never block real work.
+    try { const sid = sessionUserId(), usr = sid && draft.users.find((x) => x.id === sid); if (usr && usr.companyId) syncJournal(draft, usr.companyId); } catch (e) { /* the Journal page offers a rebuild */ }
     persist(draft);
     db = draft;
     return result === undefined ? undefined : clone(result);
   }
 
 
-  /** Income statement + balance sheet for one company, as at the end of `month` (data-only, no auth). */
-  function buildAccountReports(d, cid, month) {
-    const end = month + '-31', num = (v) => Number(v) || 0, sum = (rows, f) => rows.reduce((n, x) => n + num(f(x)), 0);
-    const mine = (t) => d[t].filter((x) => x.companyId === cid);
-    const company = findCompany(d, cid);
-    const orders = mine('orders').filter((o) => o.status === 'delivered'), purchases = mine('purchases'), products = mine('products');
+  /** Splits `amount` by each partner's share %, to the paisa; the rounding remainder goes to the biggest share. */
+  function splitByShare(amount, list) {
+    const parts = list.map((x) => Math.floor(amount * Number(x.share)) / 100), c = (v) => Math.round(v * 100) / 100;
+    const total = parts.reduce((n, v) => n + v, 0); let big = 0; list.forEach((x, i) => { if (Number(x.share) > Number(list[big].share)) big = i; });
+    parts[big] = c(parts[big] + (amount - total)); return parts.map(c);
+  }
+
+  /** Every place the dealer keeps money: cash/cheque, plus one entry per account of bKash/Nagad/Rocket/bank. A plain type is kept only while it still holds old, unassigned money. */
+  function cashPockets(d, cid) {
+    const company = findCompany(d, cid), ob = (d.accountOpening || []).find((x) => x.companyId === cid);
+    const used = new Set(Object.keys((ob && ob.cash) || {}).filter((k) => Number(ob.cash[k])));
+    ['payments', 'supplierPayments', 'supplierRefunds', 'salaryPayouts', 'salaryAdvances', 'utilityCosts', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments'].forEach((t) => (d[t] || []).forEach((x) => { if (x.companyId === cid) used.add(x.method); }));
+    (d.accountTransfers || []).forEach((x) => { if (x.companyId === cid) { used.add(x.fromMethod); used.add(x.toMethod); } });
+    (d.fixedAssets || []).forEach((x) => { if (x.companyId === cid && x.payMode === 'account' && x.payMethod) used.add(x.payMethod); });
+    const accts = (d.paymentAccounts || []).filter((a) => a.companyId === cid), out = [];
+    (company.paymentMethods || []).forEach((m) => {
+      const mine = accts.filter((a) => a.method === m && (a.active !== false || used.has(m + ':' + a.id)));
+      if (!mine.length) { out.push(m); return; }
+      mine.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((a) => out.push(m + ':' + a.id));
+      if (used.has(m)) out.push(m);
+    });
+    return out;
+  }
+
+  /** One supplier's running balance: positive = we owe them (payable), negative = they owe us (receivable). Optional `upTo(row)` limits by date. */
+  function supplierBalanceOf(d, cid, supplierId, upTo) {
+    const ok = upTo || (() => true), s = d.suppliers.find((x) => x.id === supplierId && x.companyId === cid);
+    const mine = (t, f) => (d[t] || []).filter((x) => x.companyId === cid && x.supplierId === supplierId && ok(x) && (!f || f(x))).reduce((n, x) => n + (Number(x.amount) || 0), 0);
+    const bought = (d.purchases || []).filter((x) => x.companyId === cid && x.supplierId === supplierId && ok(x)).reduce((n, x) => n + (Number(x.total) || 0), 0);
+    return (s && ok({ date: String(s.createdAt || '').slice(0, 10) }) ? Number(s.openingDue) || 0 : 0) + bought - mine('supplierPayments') - mine('stockAdjustments', (x) => x.kind === 'return') + mine('supplierRefunds');
+  }
+
+  /** A month closed in Accounts accepts no new or changed entries. */
+  function assertOpenMonth(d, cid, date) {
+    const m = String(date || '').slice(0, 7);
+    if (m && d.accountClosures.some((x) => x.companyId === cid && x.month === m)) throw new StoreError('account_closed');
+  }
+
+  /** Costing and revenue rules used by BOTH the reports and the journal, so a figure is defined in exactly one place.
+      Revenue of a delivered order = accepted quantities x price, order discount scaled to that, VAT = the rest of the bill.
+      A line carries the cost of the batches it was drawn from; older lines fall back to the average purchase cost up to `upTo`. */
+  function reportRules(d, cid) {
+    const num = (v) => Number(v) || 0, sum = (rows, f) => rows.reduce((n, x) => n + num(f(x)), 0), r2 = (v) => Math.round(num(v) * 100) / 100;
+    const purchases = (d.purchases || []).filter((x) => x.companyId === cid), products = (d.products || []).filter((x) => x.companyId === cid);
     const unitCost = (pid, upTo) => { const buys = purchases.filter((x) => x.productId === pid && x.date <= upTo), q = sum(buys, (x) => x.qty), c = sum(buys, (x) => x.total); const p = products.find((x) => x.id === pid); return q ? c / q : num(p && p.costPrice); };
     const lineQty = (it) => num(it.acceptedQty != null ? it.acceptedQty : it.qty);
-    // Batch costing: a delivered line carries the cost of the batches it was drawn from; older lines fall back to the average purchase cost.
-    const lineCogs = (it) => it.cost != null ? num(it.cost) : lineQty(it) * unitCost(it.productId, end);
-    const lineWaste = (it) => it.wasteCost != null ? num(it.wasteCost) : num(it.wastageQty) * unitCost(it.productId, end);
-    const inMonth = (x) => String(x.date || '').slice(0, 7) === month;
+    const lineCogs = (it, upTo) => it.cost != null ? num(it.cost) : lineQty(it) * unitCost(it.productId, upTo);
+    const lineWaste = (it, upTo) => it.wasteCost != null ? num(it.wasteCost) : num(it.wastageQty) * unitCost(it.productId, upTo);
+    const orderFig = (o) => {
+      const sub = num(o.subtotal) > 0 ? num(o.subtotal) : sum(o.items || [], (it) => num(it.qty) * num(it.price));
+      const sold = sum(o.items || [], (it) => lineQty(it) * num(it.price)), ratio = sub > 0 ? Math.min(1, sold / sub) : 1;
+      const gross = r2(sold), disc = r2(num(o.discount) * ratio), net = o.netBill != null ? num(o.netBill) : num(o.total);
+      return { gross, disc, net, vat: r2(net - gross + disc) };
+    };
+    return { unitCost, lineQty, lineCogs, lineWaste, orderFig };
+  }
+
+  /** Income statement + balance sheet for one company, as at the end of `month` (data-only, no auth).
+      Revenue = what was actually sold (accepted qty x price, discount scaled); VAT is kept out of revenue as a liability.
+      Owner's equity is built from recorded items (opening position + capital introduced + profit - payouts), and the sheet shows a real check
+      line instead of a balancing figure. */
+  function buildAccountReports(d, cid, month) {
+    const end = month + '-31', num = (v) => Number(v) || 0, sum = (rows, f) => rows.reduce((n, x) => n + num(f(x)), 0), r2 = (v) => Math.round(num(v) * 100) / 100;
+    const mine = (t) => (d[t] || []).filter((x) => x.companyId === cid);
+    const company = findCompany(d, cid);
+    const orders = mine('orders').filter((o) => o.status === 'delivered'), purchases = mine('purchases'), products = mine('products');
+    const R = reportRules(d, cid), unitCost = R.unitCost, lineQty = R.lineQty;
+    const lineCogs = (it) => R.lineCogs(it, end), lineWaste = (it) => R.lineWaste(it, end);   // older lines without a stored cost use the average purchase cost up to month end
+    const adjs = mine('stockAdjustments');   // warehouse wastage = a loss; supplier returns = stock out + payable down, no profit effect
+    const inMonth = (x) => String(x.date || '').slice(0, 7) === month, upTo = (x) => String(x.date || '') <= end;
+    const mIn = (x) => String(x.month || '') === month, mUpTo = (x) => String(x.month || '') <= month;
+    const asOf = (iso) => !iso || String(iso).slice(0, 10) <= end;   // created / added on or before month end
+    // Salary and bills are an expense in their own month but cash leaves on the day they are actually paid.
+    const salaryDate = (x) => String(x.date || (x.month ? x.month + '-01' : '')), billDate = (x) => String(x.paidDate || x.date || (x.month ? x.month + '-01' : ''));
+    const billPaid = (x) => x.status !== 'unpaid' && !!x.method;
+    const orderFig = R.orderFig;   // what one delivered order really sold (shared with the journal)
+    /* One profit calculation for a month AND for the cumulative position, so the two can never drift apart. */
+    const profitOf = (dateP, monP) => {
+      const os = orders.filter(dateP), figs = os.map(orderFig);
+      const grossSales = sum(figs, (f) => f.gross), discounts = sum(figs, (f) => f.disc), vat = sum(figs, (f) => f.vat);
+      const netSales = Math.max(0, grossSales - discounts), cogs = sum(os, (o) => sum(o.items || [], lineCogs));
+      const wastage = sum(os, (o) => sum(o.items || [], lineWaste)) + sum(adjs.filter((x) => x.kind === 'wastage' && dateP(x)), (x) => x.amount);
+      const salaries = sum(mine('salaryPayouts').filter(monP), (x) => num(x.netPayable) + num(x.advanceDeduction));   // gross pay: a recovered advance is not an expense
+      const utilityRows = mine('utilityCosts').filter(monP), utilities = sum(utilityRows, (x) => x.amount);
+      const depreciation = sum(mine('depreciationEntries').filter(monP), (x) => x.amount);
+      const badDebts = sum(mine('badDebts').filter(dateP), (x) => x.amount);   // customer dues written off as lost
+      return { grossSales, discounts, netSales, vat, cogs, wastage, salaries, utilityRows, utilities, depreciation, badDebts, netProfit: netSales - cogs - wastage - salaries - utilities - depreciation - badDebts };
+    };
     /* ----- income statement (month) ----- */
-    const mOrders = orders.filter(inMonth);
-    const grossSales = sum(mOrders, (o) => o.subtotal), discounts = sum(mOrders, (o) => o.discount), netSales = Math.max(0, grossSales - discounts);
-    const cogs = sum(mOrders, (o) => sum(o.items || [], lineCogs));
-    const wastage = sum(mOrders, (o) => sum(o.items || [], lineWaste));
-    const salaries = sum(mine('salaryPayouts').filter((x) => x.month === month), (x) => x.netPayable);
-    const utilityRows = mine('utilityCosts').filter((x) => x.month === month);
-    const utilities = sum(utilityRows, (x) => x.amount);
-    const depreciation = sum(mine('depreciationEntries').filter((x) => x.month === month), (x) => x.amount);
-    const grossProfit = netSales - cogs, opex = salaries + utilities + depreciation;
-    const income = { month, grossSales, discounts, netSales, cogs, grossProfit, wastage, salaries, utilities, depreciation, totalExpenses: opex + wastage, netProfit: grossProfit - wastage - opex,
-      utilityLines: utilityRows.map((x) => ({ name: x.name, nameBn: x.nameBn, amount: num(x.amount) })) };
+    const m = profitOf(inMonth, mIn), opex = m.salaries + m.utilities + m.depreciation + m.badDebts;
+    const income = { month, grossSales: m.grossSales, discounts: m.discounts, netSales: m.netSales, vatCollected: m.vat, cogs: m.cogs, grossProfit: m.netSales - m.cogs, wastage: m.wastage, salaries: m.salaries, utilities: m.utilities, depreciation: m.depreciation, badDebts: m.badDebts,
+      totalExpenses: opex + m.wastage, netProfit: m.netProfit, utilityLines: m.utilityRows.map((x) => ({ name: x.name, nameBn: x.nameBn, amount: num(x.amount) })) };
     /* ----- balance sheet (cumulative up to month end) ----- */
-    const upTo = (x) => String(x.date || '') <= end, mUpTo = (x) => String(x.month || '') <= month;
-    const methods = (company.paymentMethods || []).slice();
-    const ob = (d.accountOpening || []).find((x) => x.companyId === cid), opening = (m) => ob && ob.month <= month ? num(ob.cash && ob.cash[m]) : 0;
+    const methods = cashPockets(d, cid);
+    const ob = (d.accountOpening || []).find((x) => x.companyId === cid), opening = (k) => ob && ((ob.cashFrom && ob.cashFrom[k]) || ob.month) <= month ? num(ob.cash && ob.cash[k]) : 0;
+    const assetsAll = mine('fixedAssets').filter((a) => String(a.purchaseDate || '') <= end);
+    const paidFromAccount = (a) => a.payMode === 'account' && a.payMethod;
     const cash = methods.map((method) => {
       const inflow = sum(mine('payments').filter((x) => x.method === method && upTo(x)), (x) => x.amount);
-      const out = sum(mine('supplierPayments').filter((x) => x.method === method && upTo(x)), (x) => x.amount) + sum(mine('salaryPayouts').filter((x) => x.method === method && mUpTo(x)), (x) => x.netPayable)
-        + sum(mine('salaryAdvances').filter((x) => x.method === method && upTo(x)), (x) => x.amount) + sum(mine('utilityCosts').filter((x) => x.method === method && mUpTo(x)), (x) => x.amount);
-      return { method, balance: inflow - out + opening(method) };
+      const refunded = sum(mine('supplierRefunds').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // cash back in from suppliers
+      const out = sum(mine('supplierPayments').filter((x) => x.method === method && upTo(x)), (x) => x.amount) + sum(mine('salaryPayouts').filter((x) => x.method === method && salaryDate(x) <= end), (x) => x.netPayable)
+        + sum(mine('salaryAdvances').filter((x) => x.method === method && upTo(x)), (x) => x.amount) + sum(mine('utilityCosts').filter((x) => billPaid(x) && x.method === method && billDate(x) <= end), (x) => x.amount)
+        + sum(assetsAll.filter((a) => paidFromAccount(a) && a.payMethod === method), (a) => a.purchaseCost);   // fixed assets bought from this account
+      const moved = sum(mine('accountTransfers').filter((x) => x.toMethod === method && upTo(x)), (x) => x.amount) - sum(mine('accountTransfers').filter((x) => x.fromMethod === method && upTo(x)), (x) => x.amount);   // transfers between accounts
+      const shared = sum(mine('partnerDistributions').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // paid out to partners
+      const taken = sum(mine('ownerWithdrawals').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // owner took money out of the business
+      const put = sum(mine('ownerCapital').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // owner put money in
+      const vatPaid = sum(mine('vatPayments').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // VAT paid to the government
+      return { method, balance: inflow + refunded + moved + put - out - shared - taken - vatPaid + opening(method) };
     });
     const cashTotal = sum(cash, (x) => x.balance);
-    const receivables = sum(mine('customers'), (c) => num(c.openingDue)
-      + sum(orders.filter((o) => o.customerId === c.id && upTo(o)), (o) => o.netBill != null ? o.netBill : o.total)
-      - sum(mine('payments').filter((p) => p.customerId === c.id && upTo(p)), (p) => p.amount));
+    // Each customer on its own: a debit balance is a receivable; a credit balance (paid more than billed) is an advance we owe back = a liability.
+    const custBal = mine('customers').map((c) => (asOf(c.createdAt) ? num(c.openingDue) : 0)
+      + sum(orders.filter((o) => o.customerId === c.id && upTo(o)), (o) => orderFig(o).net)
+      - sum(mine('payments').filter((p) => p.customerId === c.id && upTo(p)), (p) => p.amount)
+      - sum(mine('badDebts').filter((x) => x.customerId === c.id && upTo(x)), (x) => x.amount));
+    const receivables = sum(custBal, (b) => Math.max(0, b)), customerAdvances = sum(custBal, (b) => Math.max(0, -b));
     // Stock at cost as at month end, batch by batch: what is on the shelf now, plus what later orders took out of each batch.
     const laterOrders = d.orders.filter((o) => o.companyId === cid && ['out_for_delivery', 'delivered'].includes(o.status) && String(o.date || '') > end);
     const outOfBatch = {}; let legacyLater = 0;
@@ -519,25 +581,38 @@
       if (!rows.length) legacyLater += num(it.qty) - num(it.goodReturnQty) > 0 ? (num(it.qty) - num(it.goodReturnQty)) * unitCost(it.productId, end) : 0;
       rows.forEach((x) => { outOfBatch[x.batchId] = num(outOfBatch[x.batchId]) + num(x.qty); });
     }));
+    adjs.filter((x) => String(x.date || '') > end).forEach((x) => { outOfBatch[x.batchId] = num(outOfBatch[x.batchId]) + num(x.qty); });
     const inventory = sum(mine('batches').filter((b) => String(b.date || '') <= end), (b) => (num(b.remaining) + num(outOfBatch[b.id])) * num(b.unitCost)) + legacyLater;
-    const assets = mine('fixedAssets').filter((a) => String(a.purchaseDate || '') <= end);
-    const fixedCost = sum(assets, (a) => a.purchaseCost);
-    const accDep = sum(mine('depreciationEntries').filter((x) => mUpTo(x) && assets.some((a) => a.id === x.assetId)), (x) => x.amount);
-    const fixedNet = Math.max(0, fixedCost - accDep);
-    const payables = sum(mine('suppliers'), (s) => num(s.openingDue)) + sum(purchases.filter(upTo), (x) => x.total) - sum(mine('supplierPayments').filter(upTo), (x) => x.amount);
-    /* retained earnings = cumulative profit of all months up to `month` */
-    const cOrders = orders.filter(upTo);
-    const cNet = Math.max(0, sum(cOrders, (o) => o.subtotal) - sum(cOrders, (o) => o.discount));
-    const cCogs = sum(cOrders, (o) => sum(o.items || [], lineCogs));
-    const cWaste = sum(cOrders, (o) => sum(o.items || [], lineWaste));
-    const cExp = sum(mine('salaryPayouts').filter(mUpTo), (x) => x.netPayable) + sum(mine('utilityCosts').filter(mUpTo), (x) => x.amount) + sum(mine('depreciationEntries').filter(mUpTo), (x) => x.amount);
-    const retained = cNet - cCogs - cWaste - cExp;
-    const totalAssets = cashTotal + receivables + inventory + fixedNet, totalLiabilities = Math.max(0, payables);
-    const capital = totalAssets - totalLiabilities - retained;           // balancing figure: opening position not tracked by the app
-    const balance = { month, asAt: end.slice(0, 7), cash, cashTotal, receivables, inventory, fixedCost, accumulatedDepreciation: accDep, fixedNet, totalAssets,
-      payables: totalLiabilities, totalLiabilities, capital, retained, totalEquity: capital + retained, totalLiabilitiesEquity: totalLiabilities + capital + retained };
-    const r2 = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
-    return { income: r2(income), balance: r2(balance), company: { nameEn: company.nameEn, nameBn: company.nameBn, address: company.address, addressBn: company.addressBn, code: company.code } };
+    // Goods on a delivery vehicle: already out of the batches, not yet sold, so still the dealer's stock.
+    const costOfBatch = {}; mine('batches').forEach((b) => { costOfBatch[b.id] = num(b.unitCost); });
+    const inTransit = sum(mine('orders').filter((o) => o.status === 'out_for_delivery' && String(o.date || '') <= end), (o) => sum(o.items || [], (it) => sum(it.allocations || [], (x) => num(x.qty) * num(costOfBatch[x.batchId]))));
+    const accDep = sum(mine('depreciationEntries').filter((x) => mUpTo(x) && assetsAll.some((a) => a.id === x.assetId)), (x) => x.amount);
+    const fixedCost = sum(assetsAll, (a) => a.purchaseCost), fixedNet = Math.max(0, fixedCost - accDep);
+    // Salary advances not yet recovered from pay are money the employees owe the business.
+    const empAdvances = sum(mine('salaryAdvances').filter(upTo), (x) => x.amount) - sum(mine('salaryPayouts').filter(mUpTo), (x) => x.advanceDeduction);
+    // Expenses recognised by month but paid on another day: unpaid so far = accrued (liability), paid ahead = prepaid (asset).
+    const expensed = sum(mine('salaryPayouts').filter(mUpTo), (x) => x.netPayable) + sum(mine('utilityCosts').filter(mUpTo), (x) => x.amount);
+    const cashedOut = sum(mine('salaryPayouts').filter((x) => salaryDate(x) <= end), (x) => x.netPayable) + sum(mine('utilityCosts').filter((x) => billPaid(x) && billDate(x) <= end), (x) => x.amount);
+    const accruedExpenses = Math.max(0, expensed - cashedOut), prepaidExpenses = Math.max(0, cashedOut - expensed);
+    // Each supplier on its own: a debit balance is a payable (liability), a credit balance (paid in full, then returned goods) is money they owe us = an asset.
+    const supBal = mine('suppliers').map((s) => supplierBalanceOf(d, cid, s.id, upTo));
+    const payables = sum(supBal, (b) => Math.max(0, b)), supplierReceivables = sum(supBal, (b) => Math.max(0, -b));
+    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatPayable = cum.vat - sum(mine('vatPayments').filter(upTo), (x) => x.amount);   // VAT collected from customers is owed to the government until paid
+    const distributions = sum(mine('partnerDistributions').filter(upTo), (x) => x.amount);   // profit paid out to partners reduces equity
+    const drawings = sum(mine('ownerWithdrawals').filter(upTo), (x) => x.amount);   // owner withdrawals: not an expense, reduces owner's equity
+    /* Owner's capital from recorded items only: what the business started with + what the owner later put in. */
+    const capitalOpening = sum(methods, (k) => opening(k)) + sum(mine('customers').filter((c) => asOf(c.createdAt)), (c) => c.openingDue) - sum(mine('suppliers').filter((s) => asOf(s.createdAt)), (s) => s.openingDue)
+      + sum(mine('batches').filter((b) => b.source === 'opening' && String(b.date || '') <= end), (b) => num(b.qty) * num(b.unitCost))
+      + sum(assetsAll.filter((a) => !a.payMode || a.payMode === 'opening'), (a) => a.purchaseCost);
+    const capitalIntroduced = sum(mine('ownerCapital').filter(upTo), (x) => x.amount) + sum(assetsAll.filter((a) => a.payMode === 'owner'), (a) => a.purchaseCost)
+      + sum(mine('batches').filter((b) => b.source === 'manual' && b.batchNo !== 'RETURN' && String(b.date || '') <= end), (b) => num(b.qty) * num(b.unitCost));
+    const capital = capitalOpening + capitalIntroduced, totalEquity = capital + retained - distributions - drawings;
+    const totalAssets = cashTotal + receivables + supplierReceivables + inventory + inTransit + empAdvances + prepaidExpenses + fixedNet, totalLiabilities = payables + vatPayable + customerAdvances + accruedExpenses;
+    const check = r2(totalAssets - totalLiabilities - totalEquity);   // must be 0: anything else means an entry is missing or wrong somewhere
+    const balance = { month, asAt: end.slice(0, 7), cash, cashTotal, receivables, supplierReceivables, inventory, inTransit, empAdvances, prepaidExpenses, fixedCost, accumulatedDepreciation: accDep, fixedNet, totalAssets,
+      payables, vatPayable, customerAdvances, accruedExpenses, totalLiabilities, capitalOpening, capitalIntroduced, capital, retained, distributions, drawings, totalEquity, totalLiabilitiesEquity: totalLiabilities + totalEquity, check, balanced: Math.abs(check) < 1 };
+    const rr = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+    return { income: rr(income), balance: rr(balance), company: { nameEn: company.nameEn, nameBn: company.nameBn, address: company.address, addressBn: company.addressBn, code: company.code } };
   }
   function saveAccountSnapshot(d, cid, month, user) {
     const built = buildAccountReports(d, cid, month), now = new Date().toISOString();
@@ -547,6 +622,12 @@
     Object.assign(row, { processedAt: now, lastBy: user.id, lastByName: user.name, lastByRole: user.role, processCount: row.processCount + 1, income: built.income, balance: built.balance, company: built.company });
     row.log = [who].concat(row.log || []).slice(0, 20);
     return row;
+  }
+
+  /** Posts / refreshes the double-entry journal of one company from its records (see js/journal.js). */
+  function syncJournal(d, cid) {
+    if (!global.DealerJournal || !cid || !findCompany(d, cid)) return null;
+    return global.DealerJournal.sync(d, cid, reportRules(d, cid), { uid, now: new Date().toISOString() });
   }
 
   function logActivity(draft, type, company) {
@@ -633,9 +714,9 @@
     users: ['id', 'companyId', 'role', 'name', 'nameBn', 'phone', 'active', 'createdAt'], // passwords are never exported
     products: ['id', 'companyId', 'sku', 'nameEn', 'nameBn', 'unit', 'price', 'stock', 'reorderLevel', 'priceHistory'],
     batches: ['id', 'companyId', 'productId', 'batchNo', 'date', 'source', 'purchaseId', 'qty', 'remaining', 'unitCost', 'expiry', 'note', 'createdAt'],
-    customers: ['id', 'companyId', 'shopEn', 'shopBn', 'contact', 'phone', 'area', 'areaBn', 'salesmanId', 'openingDue', 'due', 'routeDueDate', 'createdAt'],
-    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total'],
-    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId'],
+    customers: ['id', 'companyId', 'shopEn', 'shopBn', 'contact', 'phone', 'area', 'areaBn', 'salesmanId', 'openingDue', 'due', 'routeDueDate', 'createdAt', 'walkIn'],
+    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total', 'subtotal', 'discount', 'discountMode', 'vat', 'vatMode', 'netBill', 'paid', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'note', 'direct', 'adjustments', 'assignedAt', 'assignedDate', 'reconciledAt', 'reconciledBy', 'createdAt'],
+    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund'],
     settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
     purchases: ['id','companyId','number','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy','batchId','batchNo'],
@@ -644,13 +725,23 @@
     salaryAdvances: ['id','companyId','employeeId','date','amount','method','note','createdBy'],
     salaryPayouts: ['id','companyId','employeeId','month','date','baseSalary','advanceDeduction','customDeductions','netPayable','method','note','createdBy'],
     utilityTemplates: ['id','companyId','name','nameBn','description','type','startMonth','amount','method','active','createdAt'],
-    utilityCosts: ['id','companyId','templateId','name','nameBn','month','date','amount','method','note','kind','createdAt'],
-    fixedAssets: ['id','companyId','name','nameBn','purchaseCost','purchaseDate','monthlyAmount','ratePercent','rateMode','active','createdAt'],
+    utilityCosts: ['id','companyId','templateId','name','nameBn','month','date','amount','method','status','paidDate','note','kind','createdAt'],
+    fixedAssets: ['id','companyId','name','nameBn','purchaseCost','purchaseDate','monthlyAmount','ratePercent','rateMode','active','payMode','payMethod','createdAt'],
     depreciationEntries: ['id','companyId','assetId','month','date','amount','note','generated','createdAt'],
-    accountClosures: ['id','companyId','month','closedAt','closedBy']
+    accountClosures: ['id','companyId','month','closedAt','closedBy'],
+    paymentAccounts: ['id','companyId','method','name','number','active','createdAt'],
+    accountTransfers: ['id','companyId','fromMethod','toMethod','amount','date','note','createdBy'],
+    partners: ['id','companyId','name','nameBn','phone','share','active','createdAt'],
+    partnerDistributions: ['id','companyId','runId','partnerId','month','amount','method','date','note','createdBy'],
+    ownerWithdrawals: ['id','companyId','method','amount','date','note','createdBy'],
+    ownerCapital: ['id','companyId','method','amount','date','note','createdBy'],
+    vatPayments: ['id','companyId','method','amount','date','note','createdBy'],
+    badDebts: ['id','companyId','customerId','amount','date','note','createdBy'],
+    supplierRefunds: ['id','companyId','supplierId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
+    stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','date','cause','note','supplierId','purchaseId','createdBy','createdAt']
   };
   /** Whitelists keys and coerces each value to a safe primitive. */
-  const NUMERIC = ['price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount'];
+  const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue'];
   function pick(row, keys) {
     const out = {};
     keys.forEach((k) => {
@@ -659,7 +750,7 @@
       else if (k === 'orders' || k === 'adjustments' || k === 'shops' || k === 'history') out[k] = clone(Array.isArray(v) ? v : []); // settlement detail rows
       else if (k === 'totals') out[k] = v && typeof v === 'object' ? clone(v) : {};
       else if (NUMERIC.includes(k)) out[k] = v;
-      else if (k === 'active' || k === 'generated') out[k] = v === true;
+      else if (k === 'active' || k === 'generated' || k === 'direct' || k === 'refund' || k === 'walkIn') out[k] = v === true;
       else if (v === null) out[k] = null;
       else if (k === 'logo') out[k] = v || '';
       else out[k] = text(v, 300);
@@ -704,6 +795,7 @@
 
     const idSet = (t) => new Set(tables[t].map((r) => r.id));
     const users = idSet('users'), products = idSet('products'), customers = idSet('customers'), orders = idSet('orders');
+    const suppliers = idSet('suppliers');
     const phones = new Set();
     tables.users.forEach((u) => {
       if (!COMPANY_ROLES.includes(u.role)) bad('imp_role'); // a backup can never create a Super Admin
@@ -744,7 +836,7 @@
       });
     });
     tables.payments.forEach((p) => {
-      if (!isAmount(p.amount) || !PAYMENT_METHODS.includes(p.method) || !customers.has(p.customerId) || !users.has(p.collectedBy)) bad('imp_records');
+      if (!(isAmount(p.amount) || (p.refund === true && typeof p.amount === 'number' && Number.isFinite(p.amount) && p.amount < 0)) || !isMethod(p.method, tables.paymentAccounts) || !customers.has(p.customerId) || !users.has(p.collectedBy)) bad('imp_records');
       if (p.orderId !== null && !orders.has(p.orderId)) bad('imp_records');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '')) bad('imp_records');
     });
@@ -759,9 +851,27 @@
     });
     tables.supplierPayments.forEach(p => {
       if(!suppliers.has(p.supplierId)||!isAmount(p.amount)||p.amount<=0||
-        !PAYMENT_METHODS.includes(p.method)||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')) bad('imp_records');
+        !isMethod(p.method, tables.paymentAccounts)||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')) bad('imp_records');
       if(p.purchaseId!==null && !tables.purchases.some(x=>x.id===p.purchaseId)) bad('imp_records');
       if(p.method==='cheque' && (!p.chequeNo||!p.chequeDate)) bad('imp_records');
+    });
+    tables.supplierRefunds.forEach(p => {
+      if(!suppliers.has(p.supplierId)||!isAmount(p.amount)||p.amount<=0||!isMethod(p.method, tables.paymentAccounts)||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')) bad('imp_records');
+    });
+    tables.paymentAccounts.forEach((a) => { if (!ACCOUNT_TYPES.includes(a.method) || !text(a.name, 80)) bad('imp_records'); a.active = a.active !== false; a.number = text(a.number, 40); });
+    const dateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+    tables.partners.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.share) || x.share > 100) bad('imp_records'); x.active = x.active !== false; });
+    tables.accountTransfers.forEach((x) => { if (!isMethod(x.fromMethod, tables.paymentAccounts) || !isMethod(x.toMethod, tables.paymentAccounts) || x.fromMethod === x.toMethod || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
+    tables.vatPayments.forEach((x) => { if (!isMethod(x.method, tables.paymentAccounts) || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
+    tables.badDebts.forEach((x) => { if (!isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
+    tables.ownerCapital.forEach((x) => { if (!isMethod(x.method, tables.paymentAccounts) || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
+    tables.ownerWithdrawals.forEach((x) => { if (!isMethod(x.method, tables.paymentAccounts) || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
+    tables.partnerDistributions.forEach((x) => { if (!tables.partners.some((q) => q.id === x.partnerId) || !isAmount(x.amount) || x.amount <= 0 || !isMethod(x.method, tables.paymentAccounts) || !dateOk(x.date)) bad('imp_records'); });
+    const batchIds = idSet('batches');
+    tables.stockAdjustments.forEach((a) => {
+      if (!['wastage', 'return'].includes(a.kind) || !batchIds.has(a.batchId) || !products.has(a.productId) || !isAmount(a.qty) || a.qty <= 0 || !isAmount(a.unitCost) || !isAmount(a.amount) || !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) bad('imp_records');
+      if (a.kind === 'return' && (!suppliers.has(a.supplierId))) bad('imp_records');
+      a.cause = a.kind === 'wastage' && WASTAGE_CAUSES.includes(a.cause) ? a.cause : '';
     });
     return { company, tables, exists };
   }
@@ -811,7 +921,7 @@
     /** Only the signed-in user's own company rows, narrowed further by role. */
     tenantData() {
       const u = currentUserRaw();
-      const empty = { users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [] };
+      const empty = { users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] };
       if (!u || !u.companyId) return empty;
       const mine = (t) => db[t].filter((r) => r.companyId === u.companyId);
       let products = mine('products'), customers = mine('customers'), orders = mine('orders'), payments = mine('payments');
@@ -828,7 +938,7 @@
         products = [];
       }
       if (!['owner', 'operator'].includes(u.role)) users = users.filter((x) => x.id === u.id);
-      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [] });
+      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [], stockAdjustments: ['owner', 'operator'].includes(u.role) ? mine('stockAdjustments') : [], supplierRefunds: mine('supplierRefunds'), paymentAccounts: mine('paymentAccounts'), accountTransfers: u.role === 'owner' ? mine('accountTransfers') : [], partners: u.role === 'owner' ? mine('partners') : [], partnerDistributions: u.role === 'owner' ? mine('partnerDistributions') : [], ownerWithdrawals: u.role === 'owner' ? mine('ownerWithdrawals') : [], ownerCapital: u.role === 'owner' ? mine('ownerCapital') : [], vatPayments: u.role === 'owner' ? mine('vatPayments') : [], badDebts: u.role === 'owner' ? mine('badDebts') : [] });
     },
 
     /* super admin */
@@ -902,7 +1012,7 @@
       transaction((d) => {
         const company = findCompany(d, id);
         d.companies = d.companies.filter((c) => c.id !== id);
-        TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== id); }); d.accountReports = (d.accountReports || []).filter((r) => r.companyId !== id); d.accountOpening = (d.accountOpening || []).filter((r) => r.companyId !== id);
+        TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== id); }); d.accountReports = (d.accountReports || []).filter((r) => r.companyId !== id); d.accountOpening = (d.accountOpening || []).filter((r) => r.companyId !== id); d.journal = (d.journal || []).filter((e) => e.companyId !== id); d.journalMeta = (d.journalMeta || []).filter((m) => m.companyId !== id);
         logActivity(d, 'deleted', company);
       });
     },
@@ -975,6 +1085,7 @@
         tables.users.forEach((u) => { u.password = oldPasswords.get(u.id) || DEMO_PASSWORD; });
         d.companies = d.companies.filter((c) => c.id !== company.id).concat(company);
         TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== company.id).concat(tables[t]); }); migrateBatches(d);
+        d.journal = (d.journal || []).filter((e) => e.companyId !== company.id); d.journalMeta = (d.journalMeta || []).filter((m) => m.companyId !== company.id); syncJournal(d, company.id);   // the journal is derived, so it is rebuilt from the restored records
         logActivity(d, 'restored', company);
         return company;
       });
@@ -993,7 +1104,10 @@
       });
       db.purchases.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'purchase', description:'Purchase '+x.number, debit:Number(x.total), credit:0 }));
       db.supplierPayments.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'payment', description:'Payment · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:0, credit:Number(x.amount) }));
-      rows.sort((a,b)=>a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      db.stockAdjustments.filter(x => x.companyId === u.companyId && x.kind === 'return' && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'return', description:'Return to supplier · '+x.batchNo+' × '+x.qty, debit:0, credit:Number(x.amount) }));
+      db.supplierRefunds.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'refund', description:'Refund received · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:Number(x.amount), credit:0 }));
+      const rank={opening:0,purchase:1,payment:2,return:3,refund:4};
+      rows.sort((a,b)=>a.date.localeCompare(b.date) || rank[a.type]-rank[b.type] || a.id.localeCompare(b.id));
       let balance=0; return rows.map(r => { balance += r.debit-r.credit; return Object.assign({},r,{balance}); });
     },
     saveSupplier(input) {
@@ -1022,9 +1136,10 @@
         const errors={}; if(!supplier) errors.supplierId='err_required'; if(!product) errors.productId='err_required';
         if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
         if(!Number.isFinite(unitCost)||unitCost<0) errors.unitCost='err_required';
-        const total=qty*unitCost; if(input.method && !PAYMENT_METHODS.includes(input.method)) errors.method='err_required'; if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; } if(!Number.isFinite(paid)||paid<0||paid>total) errors.paid='err_required';
+        const total=qty*unitCost; if(input.method && !isMethod(input.method)) errors.method='err_required'; if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; } if(!Number.isFinite(paid)||paid<0||paid>total) errors.paid='err_required';
         const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        assertOpenMonth(d,u.companyId,date);
         const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),supplierId:supplier.id,productId:product.id,qty,unitCost,total,paid,due:total-paid,date,note:text(input.note,500),createdBy:u.id};
         d.purchases.push(purchase);
         const batch=newBatch(d,{companyId:u.companyId,productId:product.id,batchNo:input.batchNo,date,source:'purchase',purchaseId:purchase.id,qty,unitCost,expiry:input.expiry,note:text(input.note,200)});
@@ -1040,14 +1155,325 @@
         const supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===u.companyId);
         const amount=Number(input.amount);
         if(!supplier || !Number.isFinite(amount)||amount<=0) throw new StoreError('validation',{amount:'err_required'});
-        const method=['cash','bkash','nagad','rocket','cheque','bank_transfer'].includes(input.method)?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        const method=isMethod(input.method)?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
         if(method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) throw new StoreError('validation',{chequeNo:'err_required',chequeDate:'err_required'});
-        const outstanding=d.purchases.filter(x=>x.companyId===u.companyId&&x.supplierId===supplier.id).reduce((n,x)=>n+Number(x.due||0),0)+Number(supplier.openingDue||0)-d.supplierPayments.filter(x=>x.companyId===u.companyId&&x.supplierId===supplier.id&& !x.purchaseId).reduce((n,x)=>n+Number(x.amount),0);
+        const outstanding=supplierBalanceOf(d,u.companyId,supplier.id);   // same figure the ledger shows (opening + purchases - payments - returns + refunds)
         if(amount>outstanding+0.00001) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
+        const payDate=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(); assertOpenMonth(d,u.companyId,payDate);
         let remaining=amount;
         d.purchases.filter(x=>x.companyId===u.companyId&&x.supplierId===supplier.id&&x.due>0).sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{ if(remaining<=0)return; const take=Math.min(p.due,remaining); p.due-=take; p.paid+=take; remaining-=take; });
         const payment={id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:null,method,amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
         d.supplierPayments.push(payment); return payment;
+      });
+    },
+
+    /** Current balance of every cash / bKash / bank pocket (owner). */
+    pocketBalances() {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) return [];
+      return clone(buildAccountReports(db,u.companyId,localDate().slice(0,7)).balance.cash);
+    },
+    /** Moves money between two of the dealer's own pockets (cash <-> bKash <-> bank ...). Total cash does not change. */
+    transferMoney(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, pockets=cashPockets(d,cid), amount=Number(input.amount), errors={};
+        const from=String(input.fromMethod||''), to=String(input.toMethod||'');
+        if(!pockets.includes(from)) errors.fromMethod='err_required';
+        if(!pockets.includes(to)) errors.toMethod='err_required';
+        if(!errors.fromMethod && !errors.toMethod && from===to) errors.toMethod='err_transfer_same';
+        if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) errors.date='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        const row={id:uid('tr'),companyId:cid,fromMethod:from,toMethod:to,amount:Math.round(amount*100)/100,date,note:text(input.note,200),createdBy:u.id};
+        d.accountTransfers.push(row); return row;
+      });
+    },
+    /** Owner takes money out of the business for personal use. Not an expense: profit is unchanged, the account balance and owner's equity go down. */
+    withdrawMoney(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
+        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) errors.date='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        const row={id:uid('ow'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
+        d.ownerWithdrawals.push(row); return row;
+      });
+    },
+    /** Owner puts his own money into the business (opposite of a withdrawal). Not income: it raises the account balance and owner's capital. */
+    introduceCapital(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
+        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) errors.date='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        assertOpenMonth(d,cid,date);
+        const row={id:uid('oc'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
+        d.ownerCapital.push(row); return row;
+      });
+    },
+    /** VAT paid to the government: cash goes out of an account and the VAT payable falls. Not an expense. */
+    payVat(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
+        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) errors.date='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        assertOpenMonth(d,cid,date);
+        const row={id:uid('vp'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
+        d.vatPayments.push(row); return row;
+      });
+    },
+    /** Write off a customer's due as a lost debt: the due goes down, the amount is an expense (bad debt). No cash moves. */
+    writeOffCustomerDue(customerId, input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const c=d.customers.find(x=>x.id===customerId&&x.companyId===u.companyId), amount=Math.round(Number(input.amount)*100)/100;
+        if(!c) throw new StoreError('not_found');
+        if(!Number.isFinite(amount)||amount<=0||amount>(Number(c.due)||0)) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) throw new StoreError('validation',{date:'err_required'});
+        assertOpenMonth(d,u.companyId,date);
+        c.due=Math.max(0,Math.round(((Number(c.due)||0)-amount)*100)/100);
+        const row={id:uid('bd'),companyId:u.companyId,customerId:c.id,amount,date,note:text(input.note,200),createdBy:u.id};
+        d.badDebts.push(row); return row;
+      });
+    },
+    /** Pay a utility bill that was recorded as "pay later": cash leaves the chosen account on the payment date. */
+    payUtilityBill(id, input) {
+      authorize('employee.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const x=d.utilityCosts.find(r=>r.id===id&&r.companyId===u.companyId);
+        if(!x) throw new StoreError('not_found');
+        if(x.status!=='unpaid') throw new StoreError('validation');
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(!cashPockets(d,u.companyId).includes(String(input.method||'')) || date>today) throw new StoreError('validation',{method:'err_required'});
+        assertOpenMonth(d,u.companyId,date);
+        x.method=String(input.method); x.paidDate=date; x.status='paid';
+        return x;
+      });
+    },
+    /** Cash book of one account: every movement in date order with a running balance, brought forward from before `from`. */
+    cashBook(method, from, to) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      const d=db, cid=u.companyId, mine=(t)=>(d[t]||[]).filter(x=>x.companyId===cid), num=(v)=>Number(v)||0;
+      const custName=(id)=>{const c=d.customers.find(x=>x.id===id);return c?(c.shopEn||c.shopBn||c.name||''):'';};
+      const supName=(id)=>{const s=d.suppliers.find(x=>x.id===id);return s?(s.nameEn||s.name||''):'';};
+      const E=[]; const add=(date,type,details,inn,out)=>{ if(num(inn)||num(out)) E.push({date:String(date||''),type,details:details||'',in:num(inn),out:num(out),seq:E.length}); };
+      const ob=d.accountOpening.find(x=>x.companyId===cid);
+      if(ob){ const k=method; const v=num(ob.cash&&ob.cash[k]); const m=(ob.cashFrom&&ob.cashFrom[k])||ob.month; add(m+'-01','Opening balance','',v,0); }
+      mine('payments').filter(x=>x.method===method).forEach(x=>{ if(x.refund) add(x.date,'Customer refund',custName(x.customerId),0,-x.amount); else add(x.date,'Collection',custName(x.customerId),x.amount,0); });
+      mine('supplierRefunds').filter(x=>x.method===method).forEach(x=>add(x.date,'Supplier refund',supName(x.supplierId),x.amount,0));
+      mine('ownerCapital').filter(x=>x.method===method).forEach(x=>add(x.date,'Capital introduced',x.note,x.amount,0));
+      mine('accountTransfers').forEach(x=>{ if(x.toMethod===method) add(x.date,'Transfer in',x.note,x.amount,0); if(x.fromMethod===method) add(x.date,'Transfer out',x.note,0,x.amount); });
+      mine('supplierPayments').filter(x=>x.method===method).forEach(x=>add(x.date,'Supplier payment',supName(x.supplierId),0,x.amount));
+      mine('salaryPayouts').filter(x=>x.method===method).forEach(x=>add(x.date||x.month+'-01','Salary',x.month,0,x.netPayable));
+      mine('salaryAdvances').filter(x=>x.method===method).forEach(x=>add(x.date,'Salary advance',x.note,0,x.amount));
+      mine('utilityCosts').filter(x=>x.status!=='unpaid'&&x.method===method).forEach(x=>add(x.paidDate||x.date||x.month+'-01','Bill / utility',x.name,0,x.amount));
+      mine('partnerDistributions').filter(x=>x.method===method).forEach(x=>add(x.date,'Partner payout',x.note,0,x.amount));
+      mine('ownerWithdrawals').filter(x=>x.method===method).forEach(x=>add(x.date,'Owner withdrawal',x.note,0,x.amount));
+      mine('vatPayments').filter(x=>x.method===method).forEach(x=>add(x.date,'VAT payment',x.note,0,x.amount));
+      mine('fixedAssets').filter(x=>x.payMode==='account'&&x.payMethod===method).forEach(x=>add(x.purchaseDate,'Fixed asset',x.name,0,x.purchaseCost));
+      E.sort((a,b)=>a.date.localeCompare(b.date)||a.seq-b.seq);
+      let bal=0; const rows=[]; let broughtForward=null;
+      E.forEach(e=>{
+        if(e.date<from){ bal+=e.in-e.out; return; }
+        if(e.date>to) return;
+        if(broughtForward===null){ broughtForward=bal; rows.push({date:from,type:'Brought forward',details:'',in:0,out:0,balance:bal}); }
+        bal+=e.in-e.out; rows.push({date:e.date,type:e.type,details:e.details,in:e.in,out:e.out,balance:Math.round(bal*100)/100});
+      });
+      if(broughtForward===null) rows.push({date:from,type:'Brought forward',details:'',in:0,out:0,balance:bal});
+      return clone({rows,closing:Math.round(bal*100)/100});
+    },
+    /** Who owes us / whom we owe, by how old the unpaid amount is. Payments are applied to the oldest bills first. */
+    agingReport(kind, asOf) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      const d=db, cid=u.companyId, num=(v)=>Number(v)||0, mine=(t)=>(d[t]||[]).filter(x=>x.companyId===cid);
+      const day=(s)=>Date.parse(String(s).slice(0,10)+'T00:00:00Z'), ref=day(asOf);
+      const buckets=(debits,credit)=>{ const b=[0,0,0,0]; let left=credit; debits.sort((a,c)=>a.date.localeCompare(c.date)).forEach(x=>{ let a=num(x.amount); const used=Math.min(a,Math.max(0,left)); left-=used; a-=used; if(a<=0) return; const age=Math.floor((ref-day(x.date||'1970-01-01'))/86400000); b[age<=30?0:age<=60?1:age<=90?2:3]+=a; }); return {b,advance:Math.max(0,left)}; };
+      const rows=[];
+      if(kind==='customer'){
+        mine('customers').forEach(c=>{
+          const debits=[]; const od=num(c.openingDue); if(od>0&&String(c.createdAt||'').slice(0,10)<=asOf) debits.push({date:String(c.createdAt||'').slice(0,10)||'1970-01-01',amount:od});
+          mine('orders').filter(o=>o.customerId===c.id&&o.status==='delivered'&&String(o.date||'')<=asOf).forEach(o=>debits.push({date:o.date,amount:o.netBill!=null?o.netBill:o.total}));
+          const credit=mine('payments').filter(p=>p.customerId===c.id&&String(p.date||'')<=asOf).reduce((n,p)=>n+num(p.amount),0)+mine('badDebts').filter(x=>x.customerId===c.id&&String(x.date||'')<=asOf).reduce((n,x)=>n+num(x.amount),0);
+          const r=buckets(debits,credit), total=r.b.reduce((n,x)=>n+x,0); if(total>0||r.advance>0) rows.push({id:c.id,name:c.shopEn||c.shopBn||c.name||'',nameBn:c.shopBn||c.shopEn||'',phone:c.phone||'',b:r.b,total,advance:r.advance});
+        });
+      } else {
+        mine('suppliers').forEach(s=>{
+          const inRange=(x)=>String(x.date||'')<=asOf, bal=supplierBalanceOf(d,cid,s.id,inRange);
+          const debits=[]; const od=num(s.openingDue); if(od>0&&String(s.createdAt||'').slice(0,10)<=asOf) debits.push({date:String(s.createdAt||'').slice(0,10)||'1970-01-01',amount:od});
+          mine('purchases').filter(p=>p.supplierId===s.id&&inRange(p)).forEach(p=>debits.push({date:p.date,amount:p.total}));
+          const totalDebit=debits.reduce((n,x)=>n+num(x.amount),0), credit=Math.max(0,totalDebit-bal);
+          const r=buckets(debits,credit), total=r.b.reduce((n,x)=>n+x,0); if(total>0||r.advance>0) rows.push({id:s.id,name:s.nameEn||s.name||'',nameBn:s.nameBn||s.nameEn||'',phone:s.phone||'',b:r.b,total,advance:r.advance});
+        });
+      }
+      return clone(rows.sort((a,b)=>b.total-a.total));
+    },
+    /* ---------------- partners & profit distribution (owner) ---------------- */
+    savePartner(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, row=input.id ? d.partners.find(x=>x.id===input.id && x.companyId===cid) : null;
+        if(input.id && !row) throw new StoreError('not_found');
+        const name=text(input.name,100), share=Number(input.share), errors={};
+        if(!name) errors.name='err_required';
+        if(!Number.isFinite(share)||share<0||share>100) errors.share='err_partner_share';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const values={name,nameBn:text(input.nameBn,100)||name,phone:text(input.phone,30),share:Math.round(share*100)/100,active:input.active!==false};
+        if(row){ Object.assign(row,values); return row; }
+        const fresh=Object.assign({id:uid('pt'),companyId:cid,createdAt:new Date().toISOString()},values); d.partners.push(fresh); return fresh;
+      });
+    },
+    /* ---------- Double-entry journal (owner). Entries are posted automatically after every save; these methods read and check them. ---------- */
+    /** Makes sure the journal matches the records right now (builds it the first time, or after a posting-rule upgrade). Writes only when something changed. */
+    journalOverview() {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const d=clone(db), st=syncJournal(d,u.companyId);
+      if(st && (st.rebuilt||st.added||st.changed||st.removed)){ persist(d); db=d; }
+      const mine=db.journal.filter(e=>e.companyId===u.companyId), meta=db.journalMeta.find(m=>m.companyId===u.companyId)||{};
+      const dr=mine.reduce((n,e)=>n+e.lines.reduce((a,l)=>a+l.dr,0),0), cr=mine.reduce((n,e)=>n+e.lines.reduce((a,l)=>a+l.cr,0),0);
+      return clone({ entries:mine.length, firstBuiltAt:meta.firstBuiltAt||'', syncedAt:meta.syncedAt||'', version:meta.version||0, debit:Math.round(dr*100)/100, credit:Math.round(cr*100)/100, balanced:Math.abs(dr-cr)<0.01,
+        unbalanced:mine.filter(e=>e.unbalanced).length, restated:mine.filter(e=>e.restated).length, removedInClosed:meta.removedInClosed||0, lastSync:st||null });
+    },
+    /** Throws away this company's journal and posts it again from the records. */
+    journalRebuild() {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      transaction(d=>{ d.journal=d.journal.filter(e=>e.companyId!==u.companyId); d.journalMeta=d.journalMeta.filter(m=>m.companyId!==u.companyId); syncJournal(d,u.companyId); });
+      return this.journalOverview();
+    },
+    /** Entries newest first. filter = { from, to, account, kind, q, limit, offset }; each line carries the name of its shop / supplier / account. */
+    journalEntries(filter) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const f=filter||{}, cid=u.companyId, q=text(f.q,80).toLowerCase();
+      const cust=new Map(db.customers.filter(x=>x.companyId===cid).map(x=>[x.id,x])), sup=new Map(db.suppliers.filter(x=>x.companyId===cid).map(x=>[x.id,x])), emp=new Map(db.employees.filter(x=>x.companyId===cid).map(x=>[x.id,x])), par=new Map(db.partners.filter(x=>x.companyId===cid).map(x=>[x.id,x]));
+      const nameOf=(type,id)=>{ const r=type==='customer'?cust.get(id):type==='supplier'?sup.get(id):type==='employee'?emp.get(id):type==='partner'?par.get(id):null; return r?{en:r.shopEn||r.nameEn||r.name||'',bn:r.shopBn||r.nameBn||r.nameEn||r.name||''}:{en:'',bn:''}; };
+      let rows=db.journal.filter(e=>e.companyId===cid&&(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.kind||e.kind===f.kind)&&(!f.account||e.lines.some(l=>l.a===f.account)));
+      const named=rows.map(e=>{ const p=e.party?nameOf(e.party.type,e.party.id):{en:'',bn:''}; return Object.assign({},e,{partyEn:p.en,partyBn:p.bn}); });
+      rows=q?named.filter(e=>(e.memo+' '+e.ref+' '+e.partyEn+' '+e.partyBn).toLowerCase().includes(q)):named;
+      rows.sort((a,b)=>b.date.localeCompare(a.date)||a.ref.localeCompare(b.ref));
+      const total=rows.length, off=Math.max(0,Number(f.offset)||0), lim=Math.max(1,Math.min(500,Number(f.limit)||100));
+      const page=rows.slice(off,off+lim).map(e=>Object.assign({},e,{lines:e.lines.map(l=>{ const n=l.a==='AR'?nameOf('customer',l.s):l.a==='AP'?nameOf('supplier',l.s):{en:'',bn:''}; return Object.assign({},l,{sEn:n.en,sBn:n.bn}); })}));
+      return clone({ total, rows:page, kinds:Array.from(new Set(db.journal.filter(e=>e.companyId===cid).map(e=>e.kind))).sort() });
+    },
+    /** Trial balance as at the end of `month`. */
+    journalTrialBalance(month) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      return clone(global.DealerJournal.trialBalance(db.journal.filter(e=>e.companyId===u.companyId),month));
+    },
+    /** Journal figures next to the Income Statement / Balance Sheet figures for `month`, plus shops whose stored due differs from the journal. */
+    journalReconcile(month) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      this.journalOverview();
+      const J=global.DealerJournal, entries=db.journal.filter(e=>e.companyId===u.companyId), rep=buildAccountReports(db,u.companyId,month), rc=J.reconcile(entries,rep,month);
+      const shops=new Map(db.customers.filter(x=>x.companyId===u.companyId).map(x=>[x.id,x]));
+      const gaps=J.dueGaps(entries,Array.from(shops.values()),'9999-12').slice(0,100).map(g=>{ const c=shops.get(g.customerId)||{}; return Object.assign({},g,{shopEn:c.shopEn||'',shopBn:c.shopBn||c.shopEn||''}); });
+      return clone({ month, rows:rc.rows, matched:rc.matched, total:rc.total, allMatch:rc.allMatch, dueGaps:gaps, reportCheck:rep.balance.check, reportBalanced:rep.balance.balanced, journalBalanced:J.trialBalance(entries,month).balanced,
+        unbalanced:entries.filter(e=>e.unbalanced).length, restated:entries.filter(e=>e.restated).length });
+    },
+    /** Profit for one month and cumulative profit up to its end, less what has already been paid to partners. */
+    profitSummary(month) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      const b=buildAccountReports(db,u.companyId,month);
+      return { month, monthProfit:b.income.netProfit, cumulativeProfit:b.balance.retained, distributed:b.balance.distributions, undistributed:Math.round((b.balance.retained-b.balance.distributions)*100)/100 };
+    },
+    /** Pays `amount` out of one pocket, split between the active partners by their share %. Shares must add up to 100. */
+    distributeProfit(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, errors={}, method=String(input.method||'');
+        const list=d.partners.filter(x=>x.companyId===cid && x.active!==false && Number(x.share)>0);
+        if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
+        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        if(!/^\d{4}-\d{2}$/.test(input.month||'')) errors.month='err_required';
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) errors.date='err_required';
+        if(!list.length) errors.partners='err_no_partners';
+        else if(Math.abs(list.reduce((n,x)=>n+Number(x.share),0)-100)>0.01) errors.partners='err_shares_not_100';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        const parts=splitByShare(amount,list), runId=uid('run'), rows=[];
+        list.forEach((x,i)=>{ if(parts[i]>0) rows.push({id:uid('pd'),companyId:cid,runId,partnerId:x.id,month:input.month,amount:parts[i],method,date,note:text(input.note,200),createdBy:u.id}); });
+        rows.forEach(r=>d.partnerDistributions.push(r)); return rows;
+      });
+    },
+
+    /** Owner adds or edits one bKash / Nagad / Rocket / bank account. The type cannot be changed once created; use `active:false` to retire an account. */
+    savePaymentAccount(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, row=input.id ? d.paymentAccounts.find(x=>x.id===input.id && x.companyId===cid) : null;
+        if(input.id && !row) throw new StoreError('not_found');
+        const method=row ? row.method : input.method, name=text(input.name,80), number=text(input.number,40), errors={};
+        if(!ACCOUNT_TYPES.includes(method)) errors.method='err_required';
+        if(!name) errors.name='err_required';
+        else if(d.paymentAccounts.some(x=>x.companyId===cid && x.method===method && x.id!==(row&&row.id) && x.name.toLowerCase()===name.toLowerCase())) errors.name='err_account_exists';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const values={name,number,active:input.active!==false};
+        let out=row; if(row) Object.assign(row,values); else { out=Object.assign({id:uid('pa'),companyId:cid,method,createdAt:new Date().toISOString()},values); d.paymentAccounts.push(out); }
+        const c=findCompany(d,cid); if(!(c.paymentMethods||[]).includes(method)) c.paymentMethods=(c.paymentMethods||[]).concat(method);
+        // A brand-new account may start with money in it: stored as that account's opening balance from the chosen month.
+        const ob0=!row && input.openingBalance!=null && input.openingBalance!=='' ? Math.round(Number(input.openingBalance)*100)/100 : 0;
+        if(!row && input.openingBalance!=null && input.openingBalance!=='' && (!Number.isFinite(ob0)||ob0<0)) throw new StoreError('validation',{openingBalance:'err_required'});
+        if(!row && ob0>0){
+          const month=/^\d{4}-\d{2}$/.test(input.openingMonth||'')?input.openingMonth:localDate().slice(0,7), key=method+':'+out.id;
+          let o=d.accountOpening.find(x=>x.companyId===cid);
+          if(!o){o={id:uid('aop'),companyId:cid,month,cash:{}};d.accountOpening.push(o);}
+          o.cash=o.cash||{}; o.cashFrom=o.cashFrom||{}; o.cash[key]=ob0; o.cashFrom[key]=month; if(month<o.month) o.month=month;
+          o.updatedAt=new Date().toISOString(); o.updatedBy=u.id;
+        }
+        return out;
+      });
+    },
+
+    /** Money received back from a supplier whose ledger is in credit (we paid more than we owe, e.g. after a return). */
+    refundSupplier(input) {
+      authorize('purchases.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const cid=u.companyId, supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===cid);
+        const amount=Number(input.amount);
+        if(!supplier) throw new StoreError('not_found');
+        if(!Number.isFinite(amount)||amount<=0) throw new StoreError('validation',{amount:'err_required'});
+        const method=isMethod(input.method)?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        if(method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) throw new StoreError('validation',{chequeNo:'err_required',chequeDate:'err_required'});
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(date>today) throw new StoreError('validation',{date:'err_required'});
+        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        const receivable=-supplierBalanceOf(d,cid,supplier.id);
+        if(amount>receivable+0.00001) throw new StoreError('validation',{amount:'err_amount_exceeds_receivable'});
+        const row={id:uid('sr'),companyId:cid,supplierId:supplier.id,method,amount,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
+        d.supplierRefunds.push(row); return row;
       });
     },
 
@@ -1090,6 +1516,80 @@
         }
         return p;
       });
+    },
+    /* ------------------------------------------------ Stock menu (owner + operator) */
+    /** First stock for a product that has none. Quantity + either cost per item or full value (the other is worked out) + selling price. Saved as the next batch (B1 for a new product). */
+    addInitialStock(input) {
+      authorize('stock.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const p=d.products.find(x=>x.id===input.productId&&x.companyId===u.companyId);
+        if(!p) throw new StoreError('validation',{productId:'err_required'});
+        if(Number(p.stock)>0) throw new StoreError('stock_exists');
+        const errors={}, qty=Number(input.qty), price=Number(input.price);
+        let cost=Number(input.unitCost);
+        if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
+        if(input.basis==='value'){ const v=Number(input.totalValue); if(!Number.isFinite(v)||v<=0) errors.totalValue='err_required'; else if(!errors.qty) cost=v/qty; }
+        if(!Number.isFinite(cost)||cost<=0) errors.unitCost='err_required';
+        if(!Number.isFinite(price)||price<=0) errors.price='err_required';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        cost=Math.round(cost*1000000)/1000000;
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        if(Number(p.price)!==price){
+          if(!p.priceHistory||!p.priceHistory.length) p.priceHistory=[{effectiveDate:'0001-01-01',price:Number(p.price)}];
+          const same=p.priceHistory.find(h=>h.effectiveDate===today); if(same) same.price=price; else p.priceHistory.push({effectiveDate:today,price});
+          p.price=price;
+        }
+        const b=newBatch(d,{companyId:u.companyId,productId:p.id,date,source:'opening',qty,unitCost:cost,note:text(input.note,200)||'Initial stock'});
+        syncStock(d,u.companyId,p.id);
+        return b;
+      });
+    },
+    /** One batch's life, line by line, with the warehouse balance after each line.
+        Lines: in (initial / purchase / added), out (sent for delivery), back (came back), sold + damaged (delivery result, already out so the balance does not move). */
+    stockMovements(batchId) {
+      authorize('stock.view');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const b=db.batches.find(x=>x.id===batchId&&x.companyId===u.companyId); if(!b) throw new StoreError('not_found');
+      const rows=[], ORDER={in:0,out:1,back:2,sold:3,damaged:4,wastage:5,return:6};
+      const shop=(o)=>{ const c=db.customers.find(x=>x.id===o.customerId&&x.companyId===u.companyId)||{}; return {shopEn:c.shopEn||'',shopBn:c.shopBn||c.shopEn||''}; };
+      const pur=b.purchaseId?db.purchases.find(x=>x.id===b.purchaseId&&x.companyId===u.companyId):null;
+      const sup=pur?db.suppliers.find(x=>x.id===pur.supplierId&&x.companyId===u.companyId):null;
+      rows.push({type:'in',source:b.source,qty:b.qty,date:b.date,ts:b.createdAt||'',ref:pur?pur.number:'',supplierEn:sup?sup.nameEn:'',supplierBn:sup?(sup.nameBn||sup.nameEn):'',note:b.note||''});
+      db.orders.filter(o=>o.companyId===u.companyId&&(o.status==='out_for_delivery'||o.status==='delivered')).forEach(o=>{
+        const dm=db.users.find(x=>x.id===o.deliveryManId)||{}, sh=shop(o);
+        (o.items||[]).forEach(it=>{
+          const out=(it.allocations||[]).filter(a=>a.batchId===b.id).reduce((n,a)=>n+a.qty,0);
+          if(out>0) rows.push({type:'out',qty:r3(out),date:o.assignedDate||String(o.assignedAt||'').slice(0,10),ts:o.assignedAt||'',ref:o.number,driverEn:dm.nameEn||dm.name||'',driverBn:dm.nameBn||dm.nameEn||dm.name||'',...sh});
+          if(o.status!=='delivered') return;
+          const day=String(o.reconciledAt||'').slice(0,10), ts=o.reconciledAt||'';
+          const sum=(arr)=>(arr||[]).filter(a=>a.batchId===b.id).reduce((n,a)=>n+a.qty,0);
+          const back=sum(it.returnBatches), sold=sum(it.soldBatches), lost=sum(it.wasteBatches);
+          if(back>0) rows.push({type:'back',qty:r3(back),date:day,ts,ref:o.number,...sh});
+          if(sold>0) rows.push({type:'sold',qty:r3(sold),date:day,ts,ref:o.number,...sh});
+          if(lost>0) rows.push({type:'damaged',qty:r3(lost),date:day,ts,ref:o.number,...sh});
+        });
+      });
+      db.stockAdjustments.filter(x=>x.companyId===u.companyId&&x.batchId===b.id).forEach(x=>{
+        const s2=x.kind==='return'?db.suppliers.find(y=>y.id===x.supplierId&&y.companyId===u.companyId)||{}:{};
+        rows.push({type:x.kind,qty:x.qty,date:x.date,ts:x.createdAt||'',cause:x.cause||'',note:x.note||'',amount:x.amount,supplierEn:s2.nameEn||'',supplierBn:s2.nameBn||s2.nameEn||''});
+      });
+      rows.sort((a,c)=>String(a.date).localeCompare(String(c.date))||ORDER[a.type]-ORDER[c.type]||String(a.ts).localeCompare(String(c.ts)));
+      let bal=0;
+      rows.forEach((r,i)=>{ if(r.type==='in'||r.type==='back') bal+=r.qty; else if(['out','wastage','return'].includes(r.type)) bal-=r.qty; r.balance=r3(bal); r.key=r.type+'_'+i; });
+      const tot=(t)=>r3(rows.filter(r=>r.type===t).reduce((n,r)=>n+r.qty,0));
+      const product=db.products.find(x=>x.id===b.productId&&x.companyId===u.companyId)||{};
+      return clone({batch:b,productId:b.productId,received:tot('in'),out:tot('out'),back:tot('back'),sold:tot('sold'),damaged:tot('damaged'),wastage:tot('wastage'),returned:tot('return'),remaining:b.remaining,calculated:r3(bal),rows,unit:product.unit||''});
+    },
+    /** Warehouse wastage / damage: takes units out of one batch for a fixed cause ("other" needs a note). Counts as a loss at the batch cost. */
+    recordWastage(input) {
+      authorize('stock.manage');
+      return transaction(d=>adjustBatch(d,input,'wastage'));
+    },
+    /** Return to supplier: takes units out of a purchased batch and credits that supplier qty x batch cost (shows in the supplier ledger). */
+    returnToSupplier(input) {
+      authorize('stock.manage');
+      return transaction(d=>adjustBatch(d,input,'return'));
     },
     /** Stock added without a supplier purchase (found stock, transfer-in, correction). Normal buying goes through createPurchase. */
     addBatch(input) {
@@ -1179,23 +1679,91 @@
       return transaction(d=>{
         const customer=d.customers.find(x=>x.id===input.customerId && x.companyId===u.companyId && (u.role!=='salesman'||x.salesmanId===u.id));
         if(!customer) throw new StoreError('validation',{customerId:'err_required'});
-        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
-        const items=(input.items||[]).map(it=>{
-          const p=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId);
-          const qty=Number(it.qty), price=Number(it.price);
-          if(!p || !Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) throw new StoreError('validation',{items:'err_required'});
-          return {productId:p.id,qty,price};
-        }).filter(x=>x.qty>0);
-        if(!items.length) throw new StoreError('validation',{items:'err_required'});
-        const subtotal=items.reduce((n,x)=>n+x.qty*x.price,0);
-        const pct=(v)=>Math.max(0,Math.min(100,Number(v)||0));
-        const discountMode=input.discountMode==='amount'?'amount':'percent', vatMode=input.vatMode==='amount'?'amount':'percent';
-        const discount=discountMode==='amount'?Math.max(0,Math.min(subtotal,Number(input.discount)||0)):subtotal*pct(input.discount)/100;
-        const taxable=Math.max(0,subtotal-discount);
-        const vat=vatMode==='amount'?Math.max(0,Number(input.vat)||0):taxable*pct(input.vat)/100;
-        const total=Math.max(0,taxable+vat);
-        const order={id:uid('o'),companyId:u.companyId,number:(findCompany(d,u.companyId).code||'INV')+'-'+Date.now().toString().slice(-8),date,customerId:customer.id,salesmanId:u.role==='salesman'?u.id:(customer.salesmanId||u.id),deliveryManId:null,status:'pending',items,subtotal,discount,discountMode,vat,vatMode,total,note:text(input.note,500),createdAt:new Date().toISOString()};
+        const order=makeOrder(d,u,input,customer);
         d.orders.push(order); return order;
+      });
+    },
+
+    /* DIRECT SALE (owner / operator): goods handed over now. One step: order is created as Delivered today, stock leaves the oldest batches (FIFO),
+       the customer's due goes up by the unpaid part and the payment lands in the chosen account. No customer = a walk-in cash sale (must be paid in full).
+       input = { customerId?, items:[{productId,qty,price}], discount, discountMode, vat, vatMode, paid, method, note } */
+    directSell(input) {
+      const u=currentUserRaw(); if(!u || !['owner','operator'].includes(u.role) || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId;
+        let customer=input.customerId?d.customers.find(x=>x.id===input.customerId&&x.companyId===cid):null;
+        if(input.customerId&&!customer) throw new StoreError('validation',{customerId:'err_required'});
+        const walkIn=!customer;
+        if(walkIn){
+          customer=d.customers.find(x=>x.companyId===cid&&(x.walkIn||x.shopEn==='Walk-in Customer'));
+          if(!customer){ customer={id:uid('s'),companyId:cid,shopEn:'Walk-in Customer',shopBn:'খুচরা ক্রেতা (নগদ)',contact:'',phone:'',area:'Counter',areaBn:'কাউন্টার',salesmanId:u.id,due:0,openingDue:0,routeDueDate:'',createdAt:new Date().toISOString(),walkIn:true}; d.customers.push(customer); }
+        }
+        const o=makeOrder(d,u,Object.assign({},input,{date:localDate()}),customer);
+        o.items.forEach(it=>{ const al=allocateFIFO(d,cid,it.productId,it.qty); if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al; });
+        const method=input.method||'cash';
+        if(!isMethod(method,d.paymentAccounts)) throw new StoreError('validation',{method:'err_required'});
+        const r=applyReconcile(d,u,o,{lines:[],paid:Number(input.paid)||0,method});
+        if(walkIn && r.paid+0.005<r.net) throw new StoreError('walkin_full');
+        o.direct=true; o.assignedAt=new Date().toISOString(); o.assignedDate=o.date;
+        if(r.paid>0) d.payments.push({id:uid('pay'),companyId:cid,orderId:o.id,customerId:customer.id,method,amount:r.paid,date:o.date,collectedBy:u.id,recordedBy:u.id,note:'Direct sale'});
+        d.orders.push(o); return o;
+      });
+    },
+
+    /* RETURN / DAMAGE AGAINST A SALE (owner / operator), any time after the order is Delivered.
+       input = { lines:[{goodReturn, wastage}] (same order as the order's lines), refundAmount, method, note }
+       Return: stock goes back into the batches it came from. Damage: stock does not come back, its cost is a wastage loss.
+       Both lower the bill (discount / VAT scale down in proportion) and the credit first reduces the customer's due; whatever the due cannot absorb
+       is paid back from the chosen account (refundAmount may be higher, never above the credit). The refund is a negative payment, so cash book,
+       balance sheet and customer balance all follow. Blocked when the sale's month or today's month is closed in Accounts. */
+    adjustSale(orderId, input) {
+      const u=currentUserRaw(); if(!u || !['owner','operator'].includes(u.role) || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, money=(n)=>Math.round(n*100)/100, num=(v)=>{ const n=Number(v===undefined||v===null||v===''?0:v); return Number.isFinite(n)?n:0; };
+        const o=d.orders.find(x=>x.id===orderId&&x.companyId===cid); if(!o||o.status!=='delivered') throw new StoreError('validation');
+        const c=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!c) throw new StoreError('validation');
+        const today=localDate(); assertOpenMonth(d,cid,today); assertOpenMonth(d,cid,o.date);
+        const merge=(a,b)=>{ const m=new Map(); (a||[]).concat(b||[]).forEach(x=>{ const k=m.get(x.batchId); if(k) k.qty=r3(k.qty+x.qty); else m.set(x.batchId,Object.assign({},x)); }); return Array.from(m.values()); };
+        let retV=0, wstV=0, soldValue=0, any=false; const done=[];
+        const lines=o.items.map((it,i)=>{
+          const v=(input.lines||[])[i]||{}, accepted=r3(it.acceptedQty!=null?it.acceptedQty:it.qty);
+          const ret=r3(Math.max(0,Math.min(accepted,num(v.goodReturn)))), waste=r3(Math.max(0,Math.min(accepted-ret,num(v.wastage)))), sold=r3(accepted-ret-waste);
+          soldValue+=sold*it.price;
+          if(!(ret>0||waste>0)) return it;
+          any=true; retV+=ret*it.price; wstV+=waste*it.price; done.push({index:i,productId:it.productId,ret,waste});
+          const line=Object.assign({},it,{acceptedQty:sold,goodReturnQty:r3((it.goodReturnQty||0)+ret),wastageQty:r3((it.wastageQty||0)+waste)});
+          const p=d.products.find(x=>x.id===it.productId&&x.companyId===cid);
+          if(Array.isArray(it.soldBatches)&&it.soldBatches.length){
+            const sp=splitAlloc(it.soldBatches,sold,ret);
+            sp.back.forEach(x=>{ const b=d.batches.find(y=>y.id===x.batchId&&y.companyId===cid); if(b) b.remaining=r3(b.remaining+x.qty); else newBatch(d,{companyId:cid,productId:it.productId,batchNo:'RETURN',date:today,source:'manual',qty:x.qty,unitCost:x.unitCost,note:'Return against '+o.number}); });
+            line.soldBatches=sp.sold; line.returnBatches=merge(it.returnBatches,sp.back); line.wasteBatches=merge(it.wasteBatches,sp.lost);
+            line.cost=allocCost(line.soldBatches); line.wasteCost=allocCost(line.wasteBatches);
+          } else if(ret>0){
+            const last=batchesOf(d,cid,it.productId).sort(fifo).pop();
+            if(last){ last.remaining=r3(last.remaining+ret); last.qty=Math.max(last.qty,last.remaining); } else newBatch(d,{companyId:cid,productId:it.productId,batchNo:'RETURN',date:today,source:'manual',qty:ret,unitCost:Number(p&&p.costPrice)||0,note:'Return against '+o.number});
+          }
+          if(p) syncStock(d,cid,p.id);
+          return line;
+        });
+        if(!any) throw new StoreError('validation',{items:'err_required'});
+        const sub=Number(o.subtotal)>0?Number(o.subtotal):o.items.reduce((n,x)=>n+x.qty*x.price,0), oldNet=Number(o.netBill!=null?o.netBill:o.total)||0;
+        const newNet=money(Math.max(0,Math.min(Number(o.total),Number(o.total)*(soldValue/(sub||1)))));
+        const credit=money(Math.max(0,oldNet-newNet)), dueBefore=Math.max(0,Number(c.due)||0), excess=money(Math.max(0,credit-Math.min(dueBefore,credit)));
+        const asked=input.refundAmount===undefined||input.refundAmount===null||input.refundAmount===''?excess:money(num(input.refundAmount));
+        const refund=Math.min(credit,Math.max(excess,asked));
+        const method=input.method||'cash';
+        if(refund>0 && !isMethod(method,d.paymentAccounts)) throw new StoreError('validation',{method:'err_required'});
+        c.due=money(Math.max(0,(Number(c.due)||0)-credit+refund));
+        o.items=lines; o.goodReturnValue=money((Number(o.goodReturnValue)||0)+retV); o.wastageValue=money((Number(o.wastageValue)||0)+wstV); o.netBill=newNet;
+        if(refund>0){
+          d.payments.push({id:uid('pay'),companyId:cid,orderId:o.id,customerId:c.id,method,amount:-refund,date:today,collectedBy:u.id,recordedBy:u.id,refund:true,note:'Refund for return / damage on '+o.number});
+          o.paid=money(Math.max(0,(Number(o.paid)||0)-refund));
+        }
+        const entry={id:uid('sadj'),date:today,by:u.id,lines:done,returnValue:money(retV),wastageValue:money(wstV),billReduced:credit,creditToDue:money(credit-refund),refund,method:refund>0?method:'',note:text(input.note,300),at:new Date().toISOString()};
+        o.adjustments=(Array.isArray(o.adjustments)?o.adjustments:[]).concat([entry]);
+        return o;
       });
     },
 
@@ -1209,6 +1777,7 @@
       return transaction(d=>{
         const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId&&x.deliveryManId===u.id);
         if(!o || o.status!=='out_for_delivery') throw new StoreError('validation');
+        assertOpenMonth(d,u.companyId,localDate());
         const r=applyReconcile(d,u,o,input);
         if(r.paid>0)d.payments.push({id:uid('pay'),companyId:u.companyId,orderId:o.id,customerId:o.customerId,method:r.method,amount:r.paid,date:localDate(),collectedBy:u.id,note:'Delivery collection'});
         return o;
@@ -1311,7 +1880,7 @@
     },
     collectCustomerDue(customerId, input) {
       const u=currentUserRaw(); if(!u || !['operator','owner','delivery'].includes(u.role)) throw new StoreError('forbidden');
-      return transaction(d=>{const c=d.customers.find(x=>x.id===customerId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!c||!Number.isFinite(amount)||amount<=0||amount>(Number(c.due)||0)) throw new StoreError('validation',{amount:'err_amount_exceeds_due'}); c.due=Math.max(0,(Number(c.due)||0)-amount); const p={id:uid('pay'),companyId:u.companyId,orderId:null,customerId:c.id,method:PAYMENT_METHODS.includes(input.method)?input.method:'cash',amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),collectedBy:u.id,note:text(input.note,300)}; d.payments.push(p); return p;});
+      return transaction(d=>{const c=d.customers.find(x=>x.id===customerId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!c||!Number.isFinite(amount)||amount<=0||amount>(Number(c.due)||0)) throw new StoreError('validation',{amount:'err_amount_exceeds_due'}); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); c.due=Math.max(0,(Number(c.due)||0)-amount); const p={id:uid('pay'),companyId:u.companyId,orderId:null,customerId:c.id,method:isMethod(input.method)?input.method:'cash',amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),collectedBy:u.id,note:text(input.note,300)}; d.payments.push(p); return p;});
     },
 
     /* Utilities & depreciation: tenant-scoped accounting inputs, editable until month close. */
@@ -1334,15 +1903,15 @@
       return this.accountingMonth(month);
     },
     accountingMonth(month) { authorize('employee.manage'); const u=currentUserRaw(); return clone({utilities:db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month),templates:db.utilityTemplates.filter(x=>x.companyId===u.companyId),assets:db.fixedAssets.filter(x=>x.companyId===u.companyId),depreciation:db.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.month===month),closed:db.accountClosures.some(x=>x.companyId===u.companyId&&x.month===month)}); },
-    saveUtilityTemplate(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityTemplates.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount||0),name=text(input.name,100),type=input.type==='monthly'?'monthly':'fixed',start=/^\d{4}-\d{2}$/.test(input.startMonth||'')?input.startMonth:localDate().slice(0,7); if(input.id&&!row||!name||!Number.isFinite(amount)||amount<0||(type==='fixed'&&amount<=0)||!PAYMENT_METHODS.includes(input.method))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||name,description:text(input.description,300),type,startMonth:start,amount,method:input.method,active:input.active!==false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('ut'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityTemplates.push(x);return x;}return row;}); },
-    saveUtilityCost(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityCosts.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount),month=text(input.month,7),tid=input.templateId===undefined?(row?row.templateId:null):(input.templateId||null),tpl=tid?d.utilityTemplates.find(x=>x.id===tid&&x.companyId===u.companyId):null,name=text(input.name,100)||(tpl?tpl.name:''); if(input.id&&!row||(tid&&!tpl)||!name||!Number.isFinite(amount)||amount<0||!/^\d{4}-\d{2}$/.test(month)||!PAYMENT_METHODS.includes(input.method)||d.accountClosures.some(x=>x.companyId===u.companyId&&(x.month===month||(row&&x.month===row.month))))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||(tpl?tpl.nameBn:name),month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:month+'-01',amount,method:input.method,note:text(input.note,500),kind:tpl?((tpl.type||'fixed')==='fixed'?'recurring':'variable'):'oneoff',templateId:tpl?tpl.id:null}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('util'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityCosts.push(x);return x;}return row;}); },
-    saveFixedAsset(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.fixedAssets.find(x=>x.id===input.id&&x.companyId===u.companyId):null,cost=Number(input.purchaseCost),amount=Number(input.monthlyAmount||0),rate=Number(input.ratePercent||0),mode=input.rateMode==='percent'?'percent':'amount',name=text(input.name,100); if(input.id&&!row||!name||!Number.isFinite(cost)||cost<=0||!/^\d{4}-\d{2}-\d{2}$/.test(input.purchaseDate||'')||(mode==='percent'?(!Number.isFinite(rate)||rate<=0||rate>100):(!Number.isFinite(amount)||amount<=0)))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||name,purchaseCost:cost,purchaseDate:input.purchaseDate,monthlyAmount:amount,ratePercent:rate,rateMode:mode,active:input.active!==false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('asset'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.fixedAssets.push(x);return x;}return row;}); },
+    saveUtilityTemplate(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityTemplates.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount||0),name=text(input.name,100),type=input.type==='monthly'?'monthly':'fixed',start=/^\d{4}-\d{2}$/.test(input.startMonth||'')?input.startMonth:localDate().slice(0,7); if(input.id&&!row||!name||!Number.isFinite(amount)||amount<0||(type==='fixed'&&amount<=0)||!isMethod(input.method))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||name,description:text(input.description,300),type,startMonth:start,amount,method:input.method,active:input.active!==false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('ut'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityTemplates.push(x);return x;}return row;}); },
+    saveUtilityCost(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityCosts.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount),month=text(input.month,7),tid=input.templateId===undefined?(row?row.templateId:null):(input.templateId||null),tpl=tid?d.utilityTemplates.find(x=>x.id===tid&&x.companyId===u.companyId):null,name=text(input.name,100)||(tpl?tpl.name:''); if(input.id&&!row||(tid&&!tpl)||!name||!Number.isFinite(amount)||amount<0||!/^\d{4}-\d{2}$/.test(month)||(input.status!=='unpaid'&&!isMethod(input.method))||d.accountClosures.some(x=>x.companyId===u.companyId&&(x.month===month||(row&&x.month===row.month))))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||(tpl?tpl.nameBn:name),month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:month+'-01',amount,method:input.status==='unpaid'?'':input.method,status:input.status==='unpaid'?'unpaid':'paid',paidDate:input.status==='unpaid'?'':((row&&row.paidDate)||''),note:text(input.note,500),kind:tpl?((tpl.type||'fixed')==='fixed'?'recurring':'variable'):'oneoff',templateId:tpl?tpl.id:null}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('util'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityCosts.push(x);return x;}return row;}); },
+    saveFixedAsset(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.fixedAssets.find(x=>x.id===input.id&&x.companyId===u.companyId):null,cost=Number(input.purchaseCost),amount=Number(input.monthlyAmount||0),rate=Number(input.ratePercent||0),mode=input.rateMode==='percent'?'percent':'amount',name=text(input.name,100); if(input.id&&!row||!name||!Number.isFinite(cost)||cost<=0||!/^\d{4}-\d{2}-\d{2}$/.test(input.purchaseDate||'')||(mode==='percent'?(!Number.isFinite(rate)||rate<=0||rate>100):(!Number.isFinite(amount)||amount<=0)))throw new StoreError('validation'); const payMode=['account','owner','opening'].includes(input.payMode)?input.payMode:(row&&row.payMode)||'opening', payMethod=payMode==='account'?String(input.payMethod||''):''; if(payMode==='account'&&!cashPockets(d,u.companyId).includes(payMethod)) throw new StoreError('validation',{payMethod:'err_required'}); assertOpenMonth(d,u.companyId,input.purchaseDate); if(row) assertOpenMonth(d,u.companyId,row.purchaseDate); const v={name,nameBn:text(input.nameBn,100)||name,purchaseCost:cost,purchaseDate:input.purchaseDate,monthlyAmount:amount,ratePercent:rate,rateMode:mode,active:input.active!==false,payMode,payMethod}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('asset'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.fixedAssets.push(x);return x;}return row;}); },
     saveDepreciationEntry(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.depreciationEntries.find(x=>x.id===input.id&&x.companyId===u.companyId):null,asset=d.fixedAssets.find(x=>x.id===(input.assetId||(row&&row.assetId))&&x.companyId===u.companyId),amount=Number(input.amount),month=text(input.month||(row&&row.month),7); if(input.id&&!row||!asset||!Number.isFinite(amount)||amount<0||!/^\d{4}-\d{2}$/.test(month)||d.accountClosures.some(x=>x.companyId===u.companyId&&(x.month===month||(row&&x.month===row.month))))throw new StoreError('validation'); const v={assetId:asset.id,month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:month+'-01',amount,note:text(input.note,500),generated:false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('dep'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.depreciationEntries.push(x);return x;}return row;}); },
     monthlyAccountStatement(month) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
       const end=month+'-31', inMonth=x=>String(x.date||'').slice(0,7)===month;
-      const company=findCompany(db,u.companyId), methods=(company.paymentMethods||[]).slice();
+      const company=findCompany(db,u.companyId), methods=cashPockets(db,u.companyId);
       const orders=db.orders.filter(x=>x.companyId===u.companyId&&x.status==='delivered'&&String(x.date||'').slice(0,7)===month);
       const netSales=orders.reduce((sum,o)=>sum+Math.max(0,Number(o.subtotal||0)-Number(o.discount||0)),0);
       const unitAvg=(it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const buys=db.purchases.filter(x=>x.companyId===u.companyId&&x.productId===it.productId&&x.date<=end);const q=buys.reduce((a,x)=>a+Number(x.qty||0),0),c=buys.reduce((a,x)=>a+Number(x.total||0),0);return q?c/q:Number(p&&p.costPrice||0);};
@@ -1352,9 +1921,10 @@
       const advances=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);
       const utilities=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
       const depreciation=db.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
-      const paymentBalances=methods.map(method=>{const inflow=db.payments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const stockOut=db.supplierPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const salaryOut=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);const advanceOut=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const utilityOut=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);return {method,inflow,stockOut,salaryOut,advanceOut,utilityOut,outflow:stockOut+salaryOut+advanceOut+utilityOut,net:inflow-stockOut-salaryOut-advanceOut-utilityOut};});
+      const paymentBalances=methods.map(method=>{const inflow=db.payments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const trIn=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.toMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), trOut=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.fromMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), partnerOut=db.partnerDistributions.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const supplierIn=db.supplierRefunds.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const stockOut=db.supplierPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const salaryOut=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);const advanceOut=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const utilityOut=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);const ownerOut=db.ownerWithdrawals.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const vatOut=db.vatPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), capIn=db.ownerCapital.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), assetOut=db.fixedAssets.filter(x=>x.companyId===u.companyId&&x.payMode==='account'&&x.payMethod===method&&inMonth({date:x.purchaseDate})).reduce((n,x)=>n+Number(x.purchaseCost||0),0);return {method,capIn,assetOut,vatOut,inflow:inflow+supplierIn+trIn+capIn,supplierIn,trIn,trOut,partnerOut,stockOut,salaryOut,advanceOut,utilityOut,ownerOut,outflow:stockOut+salaryOut+advanceOut+utilityOut+trOut+partnerOut+ownerOut+assetOut+vatOut,net:inflow+supplierIn+trIn+capIn-trOut-partnerOut-ownerOut-assetOut-vatOut-stockOut-salaryOut-advanceOut-utilityOut};});
+      const inc=buildAccountReports(db,u.companyId,month).income;   // same figures as the Income Statement
       const closure=db.accountClosures.find(x=>x.companyId===u.companyId&&x.month===month)||null;
-      return clone({month,company:{nameEn:company.nameEn,nameBn:company.nameBn,address:company.address,addressBn:company.addressBn,code:company.code},netSales,cogs,wastage,salaries,advances,utilities,depreciation,netProfit:netSales-cogs-wastage-salaries-utilities-depreciation,paymentBalances,closed:!!closure,closure});
+      return clone({month,company:{nameEn:company.nameEn,nameBn:company.nameBn,address:company.address,addressBn:company.addressBn,code:company.code},netSales:inc.netSales,cogs:inc.cogs,wastage:inc.wastage,salaries:inc.salaries,advances,utilities:inc.utilities,depreciation:inc.depreciation,netProfit:inc.netProfit,paymentBalances,closed:!!closure,closure});
     },
 
     /* ---------- Accounts: processed Income Statement & Balance Sheet ----------
@@ -1364,17 +1934,18 @@
     accountOpeningGet() {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       const r=db.accountOpening.find(x=>x.companyId===u.companyId);
-      return clone(r||{month:localDate().slice(0,7),cash:{}});
+      return clone(r?Object.assign({},r,{saved:true}):{month:localDate().slice(0,7),cash:{},saved:false});
     },
     accountOpeningSave(input) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(input.month||'')) throw new StoreError('validation');
       return transaction(d=>{
         const company=findCompany(d,u.companyId), cash={};
-        (company.paymentMethods||[]).forEach(m=>{const v=Number((input.cash||{})[m]||0); if(!Number.isFinite(v)) throw new StoreError('validation'); cash[m]=Math.round(v*100)/100;});
+        cashPockets(d,u.companyId).forEach(m=>{const v=Number((input.cash||{})[m]||0); if(!Number.isFinite(v)) throw new StoreError('validation'); cash[m]=Math.round(v*100)/100;});
         let r=d.accountOpening.find(x=>x.companyId===u.companyId);
         if(!r){r={id:uid('aop'),companyId:u.companyId};d.accountOpening.push(r);}
-        Object.assign(r,{month:input.month,cash,updatedAt:new Date().toISOString(),updatedBy:u.id});
+        const from={}; Object.keys(r.cashFrom||{}).forEach(k=>{ if(cash[k]!==undefined && Number(cash[k])===Number((r.cash||{})[k]) && r.cashFrom[k]>=input.month) from[k]=r.cashFrom[k]; });   // keep an account's own start month unless its figure was edited
+        Object.assign(r,{month:input.month,cash,cashFrom:from,updatedAt:new Date().toISOString(),updatedBy:u.id});
         return r;
       });
     },
@@ -1386,8 +1957,8 @@
     accountReportStatus(month) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
-      const r=db.accountReports.find(x=>x.companyId===u.companyId&&x.month===month)||null;
-      return clone({month,processed:!!r,processedAt:r?r.processedAt:null,processCount:r?r.processCount:0,lastBy:r?r.lastByName:'',deadline:this.reprocessDeadline(month),canProcess:this.accountsWindowOpen(month)&&month<=localDate().slice(0,7)});
+      const r=db.accountReports.find(x=>x.companyId===u.companyId&&x.month===month)||null, ob=db.accountOpening.find(x=>x.companyId===u.companyId);
+      return clone({month,openingSet:!!ob&&ob.month<=month,openingMonth:ob?ob.month:null,processed:!!r,processedAt:r?r.processedAt:null,processCount:r?r.processCount:0,lastBy:r?r.lastByName:'',deadline:this.reprocessDeadline(month),canProcess:this.accountsWindowOpen(month)&&month<=localDate().slice(0,7)&&!!ob&&ob.month<=month});
     },
     accountReport(month) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
@@ -1398,6 +1969,8 @@
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')||month>localDate().slice(0,7)) throw new StoreError('validation');
       if(!this.accountsWindowOpen(month)) throw new StoreError('reprocess_locked');
+      const ob=db.accountOpening.find(x=>x.companyId===u.companyId);
+      if(!ob||ob.month>month) throw new StoreError('opening_required');   // opening balances first, then the first month's accounts
       return transaction(d=>saveAccountSnapshot(d,u.companyId,month,u));
     },
     /* Super Admin: any company, any month, no time limit. */
@@ -1418,9 +1991,9 @@
     /* Employee & payroll: every lookup and write is scoped to the signed-in company. */
     employees() { authorize('employee.manage'); const u=currentUserRaw(); return clone(db.employees.filter(x=>x.companyId===u.companyId)); },
     payrollHistory(employeeId) { authorize('employee.manage'); const u=currentUserRaw(); if(!db.employees.some(x=>x.id===employeeId&&x.companyId===u.companyId)) throw new StoreError('not_found'); return clone({advances:db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.employeeId===employeeId),payouts:db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.employeeId===employeeId)}); },
-    saveEmployee(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const row=input.id?d.employees.find(x=>x.id===input.id&&x.companyId===u.companyId):null; if(input.id&&!row) throw new StoreError('not_found'); const name=text(input.name,100), salary=Number(input.baseSalary); if(!name||!Number.isFinite(salary)||salary<0||!PAYMENT_METHODS.includes(input.paymentMethod)) throw new StoreError('validation'); const values={name,nameBn:text(input.nameBn,100)||name,phone:text(input.phone,30),designation:text(input.designation,100),role:text(input.role,60),joiningDate:/^\d{4}-\d{2}-\d{2}$/.test(input.joiningDate||'')?input.joiningDate:localDate(),baseSalary:salary,paymentMethod:input.paymentMethod,active:input.active!==false}; if(row) Object.assign(row,values); else { const fresh=Object.assign({id:uid('emp'),companyId:u.companyId,createdAt:new Date().toISOString()},values); d.employees.push(fresh); return fresh; } return row; }); },
-    recordSalaryAdvance(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!e||!Number.isFinite(amount)||amount<=0||!PAYMENT_METHODS.includes(input.method)) throw new StoreError('validation'); const row={id:uid('adv'),companyId:u.companyId,employeeId:e.id,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),amount,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryAdvances.push(row); return row; }); },
-    recordSalaryPayout(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const month=text(input.month,7); const base=Number(input.baseSalary), deduction=Number(input.advanceDeduction||0); const custom=Array.isArray(input.customDeductions)?input.customDeductions.map(x=>({reason:text(x.reason,120),amount:Number(x.amount)})):[]; if(!e||!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(base)||base<0||!Number.isFinite(deduction)||deduction<0||!PAYMENT_METHODS.includes(input.method)||custom.some(x=>!x.reason||!Number.isFinite(x.amount)||x.amount<0)) throw new StoreError('validation'); if(d.salaryPayouts.some(x=>x.companyId===u.companyId&&x.employeeId===e.id&&x.month===month)) throw new StoreError('salary_already_paid'); const advances=d.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id); const paidAdv=d.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id).reduce((sum,p)=>sum+p.advanceDeduction,0); const outstanding=Math.max(0,advances.reduce((sum,x)=>sum+x.amount,0)-paidAdv); if(deduction>outstanding||deduction>base||custom.reduce((sum,x)=>sum+x.amount,0)>base-deduction) throw new StoreError('validation'); const net=base-deduction-custom.reduce((sum,x)=>sum+x.amount,0); const row={id:uid('sal'),companyId:u.companyId,employeeId:e.id,month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),baseSalary:base,advanceDeduction:deduction,customDeductions:custom,netPayable:net,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryPayouts.push(row); return row; }); },
+    saveEmployee(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const row=input.id?d.employees.find(x=>x.id===input.id&&x.companyId===u.companyId):null; if(input.id&&!row) throw new StoreError('not_found'); const name=text(input.name,100), salary=Number(input.baseSalary); if(!name||!Number.isFinite(salary)||salary<0||!isMethod(input.paymentMethod)) throw new StoreError('validation'); const values={name,nameBn:text(input.nameBn,100)||name,phone:text(input.phone,30),designation:text(input.designation,100),role:text(input.role,60),joiningDate:/^\d{4}-\d{2}-\d{2}$/.test(input.joiningDate||'')?input.joiningDate:localDate(),baseSalary:salary,paymentMethod:input.paymentMethod,active:input.active!==false}; if(row) Object.assign(row,values); else { const fresh=Object.assign({id:uid('emp'),companyId:u.companyId,createdAt:new Date().toISOString()},values); d.employees.push(fresh); return fresh; } return row; }); },
+    recordSalaryAdvance(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!e||!Number.isFinite(amount)||amount<=0||!isMethod(input.method)) throw new StoreError('validation'); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); const row={id:uid('adv'),companyId:u.companyId,employeeId:e.id,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),amount,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryAdvances.push(row); return row; }); },
+    recordSalaryPayout(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const month=text(input.month,7); const base=Number(input.baseSalary), deduction=Number(input.advanceDeduction||0); const custom=Array.isArray(input.customDeductions)?input.customDeductions.map(x=>({reason:text(x.reason,120),amount:Number(x.amount)})):[]; if(!e||!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(base)||base<0||!Number.isFinite(deduction)||deduction<0||!isMethod(input.method)||custom.some(x=>!x.reason||!Number.isFinite(x.amount)||x.amount<0)) throw new StoreError('validation'); if(d.salaryPayouts.some(x=>x.companyId===u.companyId&&x.employeeId===e.id&&x.month===month)) throw new StoreError('salary_already_paid'); assertOpenMonth(d,u.companyId,month); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); const advances=d.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id); const paidAdv=d.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id).reduce((sum,p)=>sum+p.advanceDeduction,0); const outstanding=Math.max(0,advances.reduce((sum,x)=>sum+x.amount,0)-paidAdv); if(deduction>outstanding||deduction>base||custom.reduce((sum,x)=>sum+x.amount,0)>base-deduction) throw new StoreError('validation'); const net=base-deduction-custom.reduce((sum,x)=>sum+x.amount,0); const row={id:uid('sal'),companyId:u.companyId,employeeId:e.id,month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),baseSalary:base,advanceDeduction:deduction,customDeductions:custom,netPayable:net,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryPayouts.push(row); return row; }); },
 
     resetDemo() {
       const seed = buildSeed();

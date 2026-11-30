@@ -8,14 +8,15 @@
 
   const NAV = {
     super_admin: [['dashboard', 'home'], ['companies', 'building'], ['reprocess', 'clipboard'], ['backup', 'archive'], ['access', 'shield']],
-    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['team', 'users'], ['access', 'shield']],
-    operator: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues','wallet'], ['access', 'shield']],
+    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['payaccounts', 'wallet'], ['partners', 'users'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['journal', 'layers'], ['team', 'users'], ['access', 'shield']],
+    operator: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues','wallet'], ['access', 'shield']],
     salesman: [['dashboard', 'home'], ['orders', 'clipboard'], ['customers', 'store'], ['products', 'box'], ['payments', 'wallet'], ['access', 'shield']],
     delivery: [['dashboard', 'home'], ['deliveries', 'truck'], ['dues','wallet'], ['payments', 'wallet'], ['access', 'shield']]
   };
 
   // 24x24 outline icon paths
   const ICONS = {
+    layers: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
     settle: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
     truck: 'M3 6h11v12H3zM14 10h4l3 3v5h-7zM7 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
     cart: 'M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 2-1.6L22 8H6M10 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
@@ -270,18 +271,18 @@
         lang: I18n.getLang(),
         online: navigator.onLine,
         user: null, company: null,
-        data: { users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [] },
+        data: { users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] },
         companies: [], overview: null,
         accounts: [], accountCompanies: [],
         page: 'dashboard',
         switcherOpen: false, demoTab: '',
 
         loginForm: { phone: '', password: '' }, loginError: '',
-        ordExp: {}, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all',
+        ordExp: {}, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', stkShowEmpty: false, movView: null, initForm: {}, adjForm: {}, adjBatchId: '',
         dateFrom: '', dateTo: '', reportType: 'stock', reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
         menuOpen: false,
         modal: null, // 'company' | 'owner' | 'confirm' | operational forms
-        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',productId:'',qty:1,unitCost:0,paid:0,date:Store.localDate(),method:'cash'}, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
+        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',productId:'',qty:1,unitCost:0,paid:0,date:Store.localDate(),method:'cash'}, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, jrMonth:Store.localDate().slice(0,7), jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
         orderForm: {customerId:'',date:Store.localDate(),items:[],discount:0,discountMode:'percent',vat:0,vatMode:'percent',note:''}, orderQ:'', orderAdj:false,
         dispatchOrder:null, dispatchDriverId:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
         form: blankCompany(), editingId: null,
@@ -365,11 +366,21 @@
           const allowed = this.navItems().some((i) => i.id === wanted);
           this.page = allowed ? wanted : 'dashboard';
           if (this.user && !allowed) history.replaceState(null, '', '#/dashboard');
-          this.clearFilters();
+          this.clearFilters(); this.movView = null;
           if (this.page === 'settlement') this.loadSettle();
           this.moreMenu = false;
           this.closeModal();
           window.scrollTo(0, 0);
+          if (this.focusOrderId) { const id = this.focusOrderId; this.focusOrderId = null; if (this.page === 'orders') setTimeout(() => this.revealOrder(id), 80); }
+        },
+        /* After saving an order: show it on the Orders page, scrolled into view, opened and highlighted. */
+        revealOrder(id) {
+          this.ordExp[id] = true;
+          setTimeout(() => {
+            const el = document.querySelector('[data-oid="' + id + '"]'); if (!el) return;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('ox-focus'); setTimeout(() => el.classList.remove('ox-focus'), 4000);
+          }, 60);
         },
         go(page) {
           if (location.hash === '#/' + page) this.route();
@@ -416,7 +427,7 @@
             ['product_profit',bn?'পণ্য অনুযায়ী লাভ-ক্ষতি':'Product-wise Profit & Loss'],
             ['batch_profit',bn?'ব্যাচ অনুযায়ী লাভ':'Batch-wise Profit'],
             ['batch_stock',bn?'ব্যাচ অনুযায়ী স্টক':'Batch-wise Stock']
-          ].map(x=>({id:x[0],name:x[1]}));
+          ].concat(this.user&&this.user.role==='owner'?[['cashbook',bn?'ক্যাশ বুক (অ্যাকাউন্ট অনুযায়ী)':'Cash Book (per account)'],['aging_customer',bn?'গ্রাহকের বকেয়া — বয়স অনুযায়ী':'Customer Dues by Age'],['aging_supplier',bn?'সরবরাহকারীর পাওনা — বয়স অনুযায়ী':'Supplier Payables by Age']]:[]).map(x=>({id:x[0],name:x[1]}));
         },
         setReportPeriod(period) {
           this.reportPeriod=period;
@@ -462,8 +473,8 @@
               rows=Store.batchReport(this.reportFrom,this.reportTo).filter(r=>r.soldQty>0||r.wasteQty>0).map(r=>[r.sku,this.lang==='bn'?r.nameBn:r.nameEn,r.batchNo,r.date,r.unitCost,r.qtyIn,r.soldQty,r.remaining,r.revenue,r.cogs,r.wasteCost,r.profit]);
               break;
             case 'supplier':
-              columns=['Supplier','Opening due','Purchases','Payments','Payable'];
-              rows=(d.suppliers||[]).map(s=>{const pur=(d.purchases||[]).filter(x=>x.supplierId===s.id&&this.reportInRange(x.date));const pays=(d.supplierPayments||[]).filter(x=>x.supplierId===s.id&&this.reportInRange(x.date));const allPur=(d.purchases||[]).filter(x=>x.supplierId===s.id), allPays=(d.supplierPayments||[]).filter(x=>x.supplierId===s.id);const pv=pur.reduce((n,x)=>n+money(x.total||x.amount||x.qty*x.unitCost),0), paid=pays.reduce((n,x)=>n+money(x.amount),0), payable=money(s.openingDue)+allPur.reduce((n,x)=>n+money(x.due??(x.total||x.qty*x.unitCost)-(x.paid||0)),0)-allPays.filter(x=>!x.purchaseId).reduce((n,x)=>n+money(x.amount),0);return [this.loc(s,'nameEn','nameBn'),money(s.openingDue),pv,paid,payable];});
+              columns=['Supplier','Opening due','Purchases','Payments','Returns','Refunds','Payable','Receivable'];
+              rows=(d.suppliers||[]).map(s=>{const inR=x=>this.reportInRange(x.date), mine=a=>(a||[]).filter(x=>x.supplierId===s.id), sum=(a,f)=>a.reduce((n,x)=>n+money(f(x)),0), allRet=mine(d.stockAdjustments).filter(x=>x.kind==='return');const bal=money(s.openingDue)+sum(mine(d.purchases),x=>x.total||x.qty*x.unitCost)-sum(mine(d.supplierPayments),x=>x.amount)-sum(allRet,x=>x.amount)+sum(mine(d.supplierRefunds),x=>x.amount);return [this.loc(s,'nameEn','nameBn'),money(s.openingDue),sum(mine(d.purchases).filter(inR),x=>x.total||x.amount||x.qty*x.unitCost),sum(mine(d.supplierPayments).filter(inR),x=>x.amount),sum(allRet.filter(inR),x=>x.amount),sum(mine(d.supplierRefunds).filter(inR),x=>x.amount),Math.max(0,bal),Math.max(0,-bal)];});
               break;
             case 'salesman':
               columns=['Sales Representative','Orders','Gross sales','Discount','VAT','Net sales','Collected'];
@@ -486,6 +497,14 @@
               rows=orders.flatMap(o=>(o.items||[]).filter(it=>money(it.wastageQty)>0).map(it=>[o.date,o.number,this.cname(customers.find(c=>c.id===o.customerId)),this.loc(products.find(p=>p.id===it.productId)||{},'nameEn','nameBn'),it.wastageQty,lineWaste(it)]))
                 .concat(settlementsIn.flatMap(s=>(s.adjustments||[]).filter(x=>x.kind==='wastage').map(x=>[s.date,s.number,this.cname(customers.find(c=>c.id===x.customerId)),this.loc(products.find(p=>p.id===x.productId)||{},'nameEn','nameBn'),x.qty,money(x.cost)])));
               break;
+            case 'cashbook': {
+              columns=['Date','Type','Details','In','Out','Balance'];
+              try { const acct=this.reportAccount||((this.pocketRows()[0]||{}).method)||'cash', cb=Store.cashBook(acct,this.reportFrom,this.reportTo); rows=cb.rows.map(r=>[r.date,r.type,r.details,r.in||'',r.out||'',r.balance]); } catch(e) { rows=[]; }
+              break; }
+            case 'aging_customer': case 'aging_supplier': {
+              columns=[this.reportType==='aging_customer'?'Customer':'Supplier','Phone','0–30 days','31–60 days','61–90 days','Over 90 days','Total','Advance / credit'];
+              try { rows=Store.agingReport(this.reportType==='aging_customer'?'customer':'supplier',this.reportTo).map(r=>[this.lang==='bn'?r.nameBn:r.name,r.phone,r.b[0],r.b[1],r.b[2],r.b[3],r.total,r.advance]); } catch(e) { rows=[]; }
+              break; }
             case 'profit':
               columns=['Date','Net sales ex-VAT','COGS','Wastage loss','Profit / (Loss)'];
               /* old-sale return / wastage from delivery settlements: sales reversed by the credited amount; returned stock reverses its cost */
@@ -493,7 +512,7 @@
               break;
           }
           if(this.lang==='bn') {
-            const labels={'SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
+            const labels={'Date':'তারিখ','Type':'ধরন','Details':'বিবরণ','In':'জমা','Out':'খরচ','Balance':'স্থিতি','Phone':'ফোন','0–30 days':'০–৩০ দিন','31–60 days':'৩১–৬০ দিন','61–90 days':'৬১–৯০ দিন','Over 90 days':'৯০ দিনের বেশি','Total':'মোট','Advance / credit':'অগ্রিম / ক্রেডিট','Customer':'গ্রাহক','SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Refunds':'ফেরত পাওয়া','Receivable':'সরবরাহকারীর কাছে পাওনা','Returns':'ফেরত','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
             columns=columns.map(c=>labels[c]||c);
           }
           // columns that hold counts/quantities (shown as plain numbers, not as taka)
@@ -527,8 +546,72 @@
 
 
         loadOpening() { if (this.user && this.user.role === 'owner') { const o = Store.accountOpeningGet(); this.obForm = { month: o.month, cash: Object.assign({}, o.cash) }; } },
-        saveOpening() { this.guard(() => { Store.accountOpeningSave(this.obForm); this.loadOpening(); this.toast('ob_saved'); }); },
-        companyMethods() { return (this.company && this.company.paymentMethods) || []; },
+        saveOpening() { this.guard(() => { Store.accountOpeningSave(this.obForm); this.loadOpening(); this.loadAcReport(); this.toast('ob_saved'); }); },
+        companyMethods() {
+          const base = this.accountKeys((this.company && this.company.paymentMethods) || []);
+          const extra = Object.keys((this.obForm && this.obForm.cash) || {}).filter((k) => Number(this.obForm.cash[k]) && !base.includes(k));
+          return base.concat(extra);
+        },
+        /* ---- payment accounts: a method type expands to one entry per active account ('bkash:pa_x'); a type with no accounts stays plain ---- */
+        accountsOf(type) { return (this.data.paymentAccounts || []).filter((a) => a.method === type).sort((a, b) => a.name.localeCompare(b.name)); },
+        accountKeys(types) { const out = []; (types || []).forEach((m) => { const act = this.accountsOf(m).filter((a) => a.active !== false); if (act.length) act.forEach((a) => out.push(m + ':' + a.id)); else out.push(m); }); return out; },
+        pmLabel(m) {
+          m = String(m || ''); const i = m.indexOf(':'), type = i < 0 ? m : m.slice(0, i), base = this.t('pm_' + type);
+          if (i >= 0) { const a = (this.data.paymentAccounts || []).find((x) => x.id === m.slice(i + 1)); return a ? base + ' · ' + a.name : base; }
+          return this.accountsOf(type).length ? base + ' · ' + this.t('pa_unassigned') : base;
+        },
+        /* ---- transfers between accounts ---- */
+        pocketRows() { void this.data; try { return Store.pocketBalances(); } catch (e) { return []; } },
+        pocketBalance(k) { const r = this.pocketRows().find((x) => x.method === k); return r ? r.balance : 0; },
+        openTransfer() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); this.transferForm = { fromMethod: r[0] ? r[0].method : '', toMethod: r[1] ? r[1].method : '', amount: '', date: Store.localDate(), note: '' }; this.modal = 'transfer'; },
+        saveTransfer() { const f = this.transferForm; this.guard(() => { Store.transferMoney({ fromMethod: f.fromMethod, toMethod: f.toMethod, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_transfer_saved'); }); },
+        transferDateConfig() { return this.singleDateConfig(this.transferForm.date, (v) => { this.transferForm.date = v; }); },
+        /* ---- owner withdrawals ---- */
+        openWithdraw() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); this.withdrawForm = { method: r[0] ? r[0].method : '', amount: '', date: Store.localDate(), note: '' }; this.modal = 'withdraw'; },
+        saveWithdraw() { const f = this.withdrawForm; this.guard(() => { Store.withdrawMoney({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_withdraw_saved'); }); },
+        withdrawDateConfig() { return this.singleDateConfig(this.withdrawForm.date, (v) => { this.withdrawForm.date = v; }); },
+        sortedWithdrawals() { return (this.data.ownerWithdrawals || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
+        openCapital() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); this.capitalForm = { method: r[0] ? r[0].method : '', amount: '', date: Store.localDate(), note: '' }; this.modal = 'capital'; },
+        saveCapital() { const f = this.capitalForm; this.guard(() => { Store.introduceCapital({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_capital_saved'); }); },
+        capitalDateConfig() { return this.singleDateConfig(this.capitalForm.date, (v) => { this.capitalForm.date = v; }); },
+        sortedCapital() { return (this.data.ownerCapital || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
+        openVat() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); this.vatForm = { method: r[0] ? r[0].method : '', amount: '', date: Store.localDate(), note: '' }; this.modal = 'vat'; },
+        saveVat() { const f = this.vatForm; this.guard(() => { Store.payVat({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_vat_saved'); }); },
+        vatDateConfig() { return this.singleDateConfig(this.vatForm.date, (v) => { this.vatForm.date = v; }); },
+        sortedVat() { return (this.data.vatPayments || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
+        openWriteOff(c) { this.errors = {}; this.formError = ''; this.dueCustomer = c; this.woForm = { amount: Number(c.due) || 0, date: Store.localDate(), note: '' }; this.modal = 'writeoff'; },
+        saveWriteOff() { this.errors = {}; if (this.guard(() => { Store.writeOffCustomerDue(this.dueCustomer.id, this.woForm); })) { this.refresh(); this.closeModal(); this.toast('ok_writeoff_saved'); } },
+        openBillPay(x) { this.errors = {}; this.formError = ''; this.billPayForm = { id: x.id, name: x.name, amount: x.amount, method: 'cash', date: Store.localDate() }; this.modal = 'bill_pay'; },
+        saveBillPay() { const f = this.billPayForm; this.guard(() => { Store.payUtilityBill(f.id, { method: f.method, date: f.date }); this.accDone(); this.toast('ok_bill_paid'); }); },
+        sortedTransfers() { return (this.data.accountTransfers || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
+        /* ---- partners & profit distribution ---- */
+        sortedPartners() { return (this.data.partners || []).slice().sort((a, b) => a.name.localeCompare(b.name)); },
+        partnerName(id) { const x = (this.data.partners || []).find((p) => p.id === id); return x ? this.loc(x, 'name', 'nameBn') : '—'; },
+        shareTotal() { return Math.round((this.data.partners || []).filter((x) => x.active !== false).reduce((n, x) => n + Number(x.share || 0), 0) * 100) / 100; },
+        profitNow() { void this.data; try { return Store.profitSummary(Store.localDate().slice(0, 7)); } catch (e) { return { monthProfit: 0, cumulativeProfit: 0, distributed: 0, undistributed: 0 }; } },
+        partnerPaid(id) { return (this.data.partnerDistributions || []).filter((x) => x.partnerId === id).reduce((n, x) => n + Number(x.amount), 0); },
+        partnerEntitled(p) { return Math.round(Math.max(0, this.profitNow().cumulativeProfit) * Number(p.share || 0)) / 100; },
+        sortedDistributions() { return (this.data.partnerDistributions || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
+        openPartner(x) { this.errors = {}; this.formError = ''; this.partnerForm = x ? Object.assign({}, x) : { name: '', nameBn: '', phone: '', share: '', active: true }; this.modal = 'partner'; },
+        savePartnerForm() { const f = this.partnerForm; this.guard(() => { Store.savePartner(Object.assign({}, f, { share: f.share === '' ? NaN : Number(f.share) })); this.closeModal(); this.refresh(); this.toast('ok_partner_saved'); }); },
+        openDistribute() {
+          this.errors = {}; this.formError = ''; const m = Store.localDate().slice(0, 7), r = this.pocketRows(), sum = Store.profitSummary(m);
+          this.distForm = { month: m, amount: Math.max(0, sum.monthProfit > 0 ? sum.monthProfit : sum.undistributed), method: r[0] ? r[0].method : '', date: Store.localDate(), note: '' }; this.modal = 'distribute';
+        },
+        distSummary() { void this.data; try { return Store.profitSummary(this.distForm.month); } catch (e) { return { monthProfit: 0, cumulativeProfit: 0, distributed: 0, undistributed: 0 }; } },
+        distSplit() {
+          const list = (this.data.partners || []).filter((x) => x.active !== false && Number(x.share) > 0), amt = Math.round(Number(this.distForm.amount || 0) * 100) / 100;
+          if (!list.length || !(amt > 0)) return list.map((x) => ({ id: x.id, name: this.loc(x, 'name', 'nameBn'), share: x.share, amount: 0 }));
+          const parts = list.map((x) => Math.floor(amt * Number(x.share)) / 100); let big = 0; list.forEach((x, i) => { if (Number(x.share) > Number(list[big].share)) big = i; });
+          parts[big] = Math.round((parts[big] + amt - parts.reduce((n, v) => n + v, 0)) * 100) / 100;
+          return list.map((x, i) => ({ id: x.id, name: this.loc(x, 'name', 'nameBn'), share: x.share, amount: Math.round(parts[i] * 100) / 100 }));
+        },
+        saveDistribute() { const f = this.distForm; this.guard(() => { Store.distributeProfit({ month: f.month, amount: f.amount === '' ? NaN : Number(f.amount), method: f.method, date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_distribute_saved'); }); },
+        distMonthConfig() { return this.dpMonth(this.distForm, 'month'); },
+        distDateConfig() { return this.singleDateConfig(this.distForm.date, (v) => { this.distForm.date = v; }); },
+        sortedAccounts() { return (this.data.paymentAccounts || []).slice().sort((a, b) => a.method.localeCompare(b.method) || a.name.localeCompare(b.name)); },
+        openPayAccount(a) { this.errors = {}; this.formError = ''; this.payAccountForm = a ? Object.assign({}, a) : { method: 'bkash', name: '', number: '', active: true, openingBalance: '', openingMonth: Store.localDate().slice(0, 7) }; this.modal = 'payAccount'; },
+        savePayAccountForm() { this.guard(() => { Store.savePaymentAccount(this.payAccountForm); this.closeModal(); this.refresh(); this.toast('ok_account_saved'); }); },
         bottomItems() { const a = this.navItems(); return a.length > 5 ? a.slice(0, 4) : a; },
         moreItems() { const a = this.navItems(); return a.length > 5 ? a.slice(4) : []; },
         moreActive() { return this.moreItems().some((i) => i.id === this.page); },
@@ -546,6 +629,7 @@
         acNote() {
           const s = this.acStatus; if (!s) return '';
           if (s.month > Store.localDate().slice(0, 7)) return this.t('ac_future');
+          if (!s.openingSet) return this.t('ac_need_opening');
           return s.canProcess ? this.t('ac_window', { d: this.fmtDate(s.deadline) }) : this.t('ac_locked', { d: this.fmtDate(s.deadline) });
         },
         fmtDate(iso) { return I18n.date(this.lang, iso); },
@@ -572,13 +656,13 @@
         utilityHeads() { return (this.accountData.templates||[]).filter(x=>x.active!==false); },
         s2UtilType() { return this.s2Field(this.utilityTemplateForm, 'type', [{id:'fixed',text:this.t('ut_type_fixed')},{id:'monthly',text:this.t('ut_type_monthly')}], { label: this.t('ut_f_utype'), search: false }); },
         s2Utility() { return this.s2Field(this.utilityCostForm, 'templateId', [{id:'none',text:this.t('ut_other')}].concat(this.utilityHeads().map(h=>({id:h.id,text:this.loc(h,'name','nameBn')+' · '+this.t('ut_tag_'+this.utType(h))}))), { label: this.t('ut_f_utility'), onSet: (v)=>{ const f=this.utilityCostForm; if(v==='none') return; const h=(this.accountData.templates||[]).find(x=>x.id===v); if(h){ f.name=h.name; f.nameBn=h.nameBn; f.method=h.method; if(!Number(f.amount)) f.amount=h.amount; } } }); },
-        openUtilityCost(x) { this.utilityCostForm=x?Object.assign({},x,{templateId:x.templateId||'none'}):{templateId:'none',name:'',nameBn:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,method:'cash',note:'',kind:'oneoff'}; this.modal='util_cost'; },
-        openAsset(x) { this.assetForm=x?Object.assign({},x):{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}; this.modal='asset'; },
+        openUtilityCost(x) { this.utilityCostForm=x?Object.assign({},x,{templateId:x.templateId||'none'}):{templateId:'none',name:'',nameBn:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,method:'cash',note:'',kind:'oneoff',unpaid:false}; if(x) this.utilityCostForm.unpaid=x.status==='unpaid'; this.modal='util_cost'; },
+        openAsset(x) { const rows=this.pocketRows(), first=rows[0]?rows[0].method:'__opening'; this.assetForm=x?Object.assign({},x,{payFrom:x.payMode==='account'&&x.payMethod?x.payMethod:(x.payMode==='owner'?'__owner':'__opening')}):{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true,payFrom:first}; this.modal='asset'; },
         openDepreciation(x) { this.depreciationForm=x?Object.assign({},x):{assetId:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,note:''}; this.modal='depreciation'; },
         accDone() { this.closeModal(); this.refresh(); this.loadAccountMonth(); this.toast('ok_acc_saved'); },
         saveUtilityTemplateForm() { this.guard(()=>{Store.saveUtilityTemplate(this.utilityTemplateForm);this.accDone();}); },
-        saveUtilityCostForm() { this.guard(()=>{const f=this.utilityCostForm;Store.saveUtilityCost(Object.assign({},f,{month:this.accountMonth,templateId:f.templateId==='none'?'':f.templateId}));this.accDone();}); },
-        saveAssetForm() { this.guard(()=>{Store.saveFixedAsset(this.assetForm);this.accDone();}); },
+        saveUtilityCostForm() { this.guard(()=>{const f=this.utilityCostForm;Store.saveUtilityCost(Object.assign({},f,{month:this.accountMonth,status:f.unpaid?'unpaid':'paid',templateId:f.templateId==='none'?'':f.templateId}));this.accDone();}); },
+        saveAssetForm() { const f=this.assetForm, pf=f.payFrom||'__opening', payMode=pf==='__owner'?'owner':(pf==='__opening'?'opening':'account'); this.guard(()=>{Store.saveFixedAsset(Object.assign({},f,{payMode,payMethod:payMode==='account'?pf:''}));this.accDone();}); },
         saveDepreciationForm() { this.guard(()=>{Store.saveDepreciationEntry(Object.assign({},this.depreciationForm,{month:this.accountMonth}));this.accDone();}); },
         printAccountStatement() { window.print(); },
         closeAccountMonth() { if(!this.user||this.user.role!=='owner'){this.toast('e_forbidden','error');return;} if(!this.accountReviewed){this.toast('account_review_required','error');return;} if(!window.confirm(this.t('ma_confirm')))return; this.guard(()=>{Store.closeAccountsMonth(this.accountMonth);this.loadAccountMonth();}); },
@@ -632,6 +716,12 @@
         saveSupplierForm() { this.guard(()=>{ Store.saveSupplier(this.supplierForm); this.closeModal(); this.refresh(); this.toast('ok_supplier_saved'); }); },
         supplierName(s) { return this.loc(s,'nameEn','nameBn'); },
         supplierBalance(s) { return Store.supplierLedger(s.id).slice(-1)[0]?.balance || 0; },
+        /* positive balance = we owe the supplier; negative = the supplier owes us (receivable) */
+        supplierPayable(s) { return Math.max(0, this.supplierBalance(s)); },
+        supplierReceivable(s) { return Math.max(0, -this.supplierBalance(s)); },
+        totalPayable() { return this.data.suppliers.reduce((v,s)=>v+this.supplierPayable(s),0); },
+        totalSupplierReceivable() { return this.data.suppliers.reduce((v,s)=>v+this.supplierReceivable(s),0); },
+        ledgerBalText(v) { return v < 0 ? this.taka(-v)+' '+this.t('sup_recv_tag') : this.taka(v); },
         openPurchase() { this.purchaseForm={supplierId:this.data.suppliers[0]?.id||'',productId:this.data.products[0]?.id||'',qty:1,unitCost:0,paid:0,date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',note:'',batchNo:'',expiry:''}; this.modal='purchase'; },
         /* ------------------------------------------------ products & batches */
         isOwner() { return !!this.user && this.user.role==='owner'; },
@@ -639,6 +729,97 @@
         openProduct(p) { this.errors={}; this.formError=''; this.productForm = p ? {id:p.id,sku:p.sku,nameEn:p.nameEn,nameBn:p.nameBn,unit:p.unit,price:p.price,reorderLevel:p.reorderLevel} : {sku:'',nameEn:'',nameBn:'',unit:'piece',price:0,reorderLevel:0,openingStock:0,openingCost:0,openingBatchNo:'',openingDate:Store.localDate(),openingExpiry:''}; this.modal='product'; },
         saveProductForm() { this.guard(()=>{ const editing=!!this.productForm.id; Store.saveProduct(this.productForm); this.closeModal(); this.refresh(); this.toast(editing?'ok_product_updated':'ok_product_saved'); }); },
         s2ProductUnit() { return this.s2Field(this.productForm,'unit',['piece','bottle','bag','packet','carton','case','box','kg','litre','dozen'].map(u=>({id:u,text:this.t('unit_'+u)})),{label:this.t('unit'),search:false}); },
+        /* ------------------------------------------------ Stock menu (owner + operator) */
+        stockRows() {
+          const q = this.query.trim().toLowerCase();
+          return this.data.products.filter((p) =>
+            (this.stkFilter === 'all' || (this.stkFilter === 'in') === (p.stock > 0)) &&
+            (!q || [p.nameEn, p.nameBn, p.sku].join(' ').toLowerCase().includes(q)))
+            .sort((a, b) => String(a.nameEn).localeCompare(String(b.nameEn)));
+        },
+        stockSummary() {
+          const ps = this.data.products, live = (this.data.batches || []).filter((b) => b.remaining > 0);
+          return { total: ps.length, inStock: ps.filter((p) => p.stock > 0).length, qty: live.reduce((n, b) => n + b.remaining, 0), value: live.reduce((n, b) => n + b.remaining * b.unitCost, 0) };
+        },
+        /** Newest date first. Finished batches (nothing left) only when the box is ticked. */
+        stockBatches(pid) {
+          return (this.data.batches || []).filter((b) => b.productId === pid && (this.stkShowEmpty || b.remaining > 0))
+            .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+        },
+        batchValue(pid) { return (this.data.batches || []).filter((b) => b.productId === pid).reduce((v, b) => v + b.remaining * b.unitCost, 0); },
+        s2StockLevel() {
+          return { value: this.stkFilter, set: (v) => { this.stkFilter = v || 'all'; }, label: this.t('stock'),
+            items: [{ id: 'all', text: this.t('all_stock') }, { id: 'in', text: this.t('stk_in_stock') }, { id: 'out', text: this.t('stk_no_stock') }] };
+        },
+        openInitStock(p) {
+          this.errors = {}; this.formError = '';
+          this.initForm = { productId: p.id, qty: '', cost: '', value: '', basis: 'cost', price: p.price || '', date: Store.localDate() };
+          this.modal = 'initStock';
+        },
+        initProduct() { return this.data.products.find((p) => p.id === this.initForm.productId) || {}; },
+        /* quantity, cost per item and full value are linked: whichever was typed last wins, the other is worked out */
+        initRecalc() {
+          const f = this.initForm, q = Number(f.qty);
+          if (!(q > 0)) return;
+          if (f.basis === 'value' && Number(f.value) > 0) f.cost = String(Math.round(Number(f.value) / q * 10000) / 10000);
+          else if (Number(f.cost) > 0) f.value = String(Math.round(q * Number(f.cost) * 100) / 100);
+        },
+        setInitQty(v) { this.initForm.qty = v; this.initRecalc(); },
+        setInitCost(v) { const f = this.initForm; f.cost = v; f.basis = 'cost'; const q = Number(f.qty); f.value = q > 0 && Number(v) > 0 ? String(Math.round(q * Number(v) * 100) / 100) : ''; },
+        setInitValue(v) { const f = this.initForm; f.value = v; f.basis = 'value'; const q = Number(f.qty); f.cost = q > 0 && Number(v) > 0 ? String(Math.round(Number(v) / q * 10000) / 10000) : ''; },
+        initMargin() { const f = this.initForm, c = Number(f.cost), pr = Number(f.price); return c > 0 && pr > 0 ? Math.round((pr - c) / pr * 1000) / 10 : null; },
+        saveInitStock() {
+          const f = this.initForm;
+          this.guard(() => {
+            Store.addInitialStock({ productId: f.productId, qty: f.qty === '' ? NaN : Number(f.qty), unitCost: Number(f.cost), totalValue: Number(f.value), basis: f.basis, price: f.price === '' ? NaN : Number(f.price), date: f.date });
+            this.closeModal(); this.refresh(); this.toast('ok_stock_added');
+          });
+        },
+        /* wastage / damage and return to supplier: both act on one batch */
+        adjBatch() { return (this.data.batches || []).find((b) => b.id === this.adjBatchId) || {}; },
+        adjProduct() { return this.data.products.find((p) => p.id === this.adjBatch().productId) || {}; },
+        batchSupplier(b) {
+          const pur = b && b.purchaseId ? (this.data.purchases || []).find((x) => x.id === b.purchaseId) : null;
+          return pur ? (this.data.suppliers || []).find((x) => x.id === pur.supplierId) || null : null;
+        },
+        canReturn(b) { return b.remaining > 0 && !!this.batchSupplier(b); },
+        openWastage(b) { this.errors = {}; this.formError = ''; this.adjBatchId = b.id; this.adjForm = { batchId: b.id, qty: '', cause: '', note: '', date: Store.localDate() }; this.modal = 'wastage'; },
+        openReturn(b) { this.errors = {}; this.formError = ''; this.adjBatchId = b.id; this.adjForm = { batchId: b.id, qty: '', note: '', date: Store.localDate() }; this.modal = 'supReturn'; },
+        wastageCauses() { return ['expired', 'damaged_handling', 'water_damage', 'pests', 'broken_packaging', 'lost_theft', 'bad_quality', 'other']; },
+        s2WastageCause() {
+          return { value: this.adjForm.cause, set: (v) => { this.adjForm.cause = v || ''; }, label: this.t('wst_cause'), placeholder: this.t('wst_pick_cause'),
+            items: this.wastageCauses().map((c) => ({ id: c, text: this.t('wc_' + c) })) };
+        },
+        adjQtyNum() { const q = Number(this.adjForm.qty); return Number.isFinite(q) && q > 0 ? q : 0; },
+        stkAdjAmount() { return Math.round(this.adjQtyNum() * (this.adjBatch().unitCost || 0) * 100) / 100; },
+        saveWastage() {
+          const f = this.adjForm;
+          this.guard(() => { Store.recordWastage({ batchId: f.batchId, qty: f.qty === '' ? NaN : Number(f.qty), cause: f.cause, note: f.note, date: f.date }); this.closeModal(); this.refresh(); this.toast('ok_wastage_saved'); });
+        },
+        saveReturn() {
+          const f = this.adjForm, sup = this.batchSupplier(this.adjBatch());
+          this.guard(() => { Store.returnToSupplier({ batchId: f.batchId, supplierId: sup ? sup.id : '', qty: f.qty === '' ? NaN : Number(f.qty), note: f.note, date: f.date }); this.closeModal(); this.refresh(); this.toast('ok_return_saved'); });
+        },
+        openMovements(b) { this.guard(() => { this.movView = Store.stockMovements(b.id); window.scrollTo(0, 0); }); },
+        closeMovements() { this.movView = null; window.scrollTo(0, 0); },
+        movProduct() { return this.movView ? (this.data.products.find((p) => p.id === this.movView.productId) || {}) : {}; },
+        movText(r) {
+          if (r.type === 'in') return this.t('mv_in_' + (['opening', 'purchase'].includes(r.source) ? r.source : 'manual'), { ref: r.ref });
+          if (r.type === 'wastage') return this.t('mv_wastage', { cause: this.t('wc_' + (r.cause || 'other')) });
+          if (r.type === 'return') return this.t('mv_return');
+          return this.t('mv_' + r.type, { ref: r.ref });
+        },
+        movSub(r) {
+          const bn = this.lang === 'bn', parts = [];
+          if (r.type === 'in') { const s = bn ? r.supplierBn : r.supplierEn; if (s) parts.push(this.t('mv_supplier') + ': ' + s); if (r.note && r.source !== 'opening') parts.push(r.note); }
+          else if (r.type === 'wastage') { if (r.note) parts.push(r.note); }
+          else if (r.type === 'return') { const s = bn ? r.supplierBn : r.supplierEn; if (s) parts.push(this.t('mv_supplier') + ': ' + s); parts.push(this.t('mv_credit') + ' ' + this.taka(r.amount)); if (r.note) parts.push(r.note); }
+          else {
+            const shop = bn ? r.shopBn : r.shopEn; if (shop) parts.push(shop);
+            if (r.type === 'out') { const dm = bn ? r.driverBn : r.driverEn; if (dm) parts.push(this.t('mv_by', { name: dm })); }
+          }
+          return parts.join(' · ');
+        },
         productBatches(pid) { return (this.data.batches||[]).filter(b=>b.productId===pid).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.createdAt).localeCompare(String(b.createdAt))); },
         productAvgCost(p) { const bs=this.productBatches(p.id).filter(b=>b.remaining>0), q=bs.reduce((n,b)=>n+b.remaining,0); return q?bs.reduce((n,b)=>n+b.remaining*b.unitCost,0)/q:0; },
         productMargin(p) { const c=this.productAvgCost(p); return c>0&&p.price>0?Math.round((p.price-c)/p.price*1000)/10:null; },
@@ -650,6 +831,9 @@
         purchaseTotal() { return Number(this.purchaseForm.qty||0)*Number(this.purchaseForm.unitCost||0); },
         savePurchaseForm() { this.guard(()=>{ Store.createPurchase(this.purchaseForm); this.closeModal(); this.refresh(); this.toast('ok_purchase_saved'); }); },
         openSupplierPayment(s) { this.supplierPaymentForm={supplierId:s.id,amount:0,date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',reference:'',note:''}; this.modal='supplierPayment'; },
+        openSupplierRefund(s) { this.errors={}; this.formError=''; this.supplierRefundForm={supplierId:s.id,amount:this.supplierReceivable(s),date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',reference:'',note:''}; this.modal='supplierRefund'; },
+        saveSupplierRefundForm() { this.guard(()=>{ Store.refundSupplier(this.supplierRefundForm); this.closeModal(); this.refresh(); this.toast('ok_refund_saved'); }); },
+        supplierRefundName() { return this.supplierName(this.data.suppliers.find(x=>x.id===this.supplierRefundForm.supplierId)); },
         saveSupplierPaymentForm() { this.guard(()=>{ Store.paySupplier(this.supplierPaymentForm); this.closeModal(); this.refresh(); this.toast('ok_payment_saved'); }); },
         ledgerRows() { return this.selectedSupplier ? Store.supplierLedger(this.selectedSupplier) : []; },
         async readImportFile(file) {
@@ -846,10 +1030,14 @@
         shopArea(id) { return this.loc(this.byId('customers', id), 'area', 'areaBn'); },
         shopPhone(id) { const c = this.byId('customers', id); return c ? c.phone : ''; },
         sum(rows, key) { return rows.reduce((s, r) => s + r[key], 0); },
-        openOrder() {
-          this.orderQ=''; this.orderAdj=false; this.orderForm={customerId:'',date:Store.localDate(),items:[],discount:Number(this.company?.defaultDiscount||0),discountMode:'percent',vat:Number(this.company?.defaultVAT ?? 5),vatMode:'percent',note:''};
+        openOrder(direct) {
+          this.orderQ=''; this.orderAdj=false; this.orderForm={customerId:'',date:Store.localDate(),items:[],discount:Number(this.company?.defaultDiscount||0),discountMode:'percent',vat:Number(this.company?.defaultVAT ?? 5),vatMode:'percent',note:'',direct:direct===true,walkIn:false,paid:0,paidFull:true,method:'cash'};
           this.modal='order';
         },
+        /* Direct sale: amount received now (defaults to the full bill) and whether the buyer is a registered shop or a walk-in. */
+        orderPaid() { const t=this.orderTotal(); return this.orderForm.paidFull ? t : Math.max(0,Math.min(t,Number(this.orderForm.paid)||0)); },
+        orderCanSave() { const f=this.orderForm; if(!this.orderCount()) return false; if(f.direct && f.walkIn) return this.orderPaid()+0.005>=this.orderTotal(); return !!f.customerId; },
+        setWalkIn(v) { this.orderForm.walkIn=v; if(v) this.orderForm.customerId=''; },
         addOrderLine() {
           const p=this.data.products[0]; if(!p)return;
           this.orderForm.items.push({productId:p.id,qty:1,price:Store.effectivePrice(p.id,this.orderForm.date)});
@@ -878,7 +1066,32 @@
         orderVat() { const base=Math.max(0,this.orderSubtotal()-this.orderDiscount()),v=Number(this.orderForm.vat||0); return this.orderForm.vatMode==='amount'?Math.max(0,v):base*Math.min(100,Math.max(0,v))/100; },
         orderTotal() { return Math.max(0,this.orderSubtotal()-this.orderDiscount()+this.orderVat()); },
         saveOrderForm() {
-          this.guard(()=>{const o=Store.createOrder(this.orderForm);this.refresh();this.closeModal();this.toast('ok_order_saved');this.printInvoice(o);});
+          this.guard(()=>{
+            const f=this.orderForm; let o;
+            if(f.direct) o=Store.directSell(Object.assign({},f,{customerId:f.walkIn?'':f.customerId,paid:this.orderPaid()}));
+            else o=Store.createOrder(f);
+            this.refresh();this.closeModal();this.toast(f.direct?'ok_sale_done':'ok_order_saved');this.focusOrderId=o.id;this.go('orders');
+          });
+        },
+        /* ---- return / damage against a delivered sale ---- */
+        openSaleAdj(o) {
+          this.saleAdjOrder=o; this.saleAdjForm={lines:o.items.map(()=>({goodReturn:0,wastage:0})),refundAmount:null,method:'cash',note:''}; this.formError=''; this.modal='saleAdj';
+        },
+        saleAdjCalc() {
+          const o=this.saleAdjOrder, f=this.saleAdjForm; if(!o||!f) return {rows:[],credit:0,excess:0,refund:0,any:false,dueBefore:0,dueAfter:0,net:0,newNet:0,over:false};
+          const c=this.byId('customers',o.customerId), dueBefore=Math.max(0,Number(c&&c.due)||0), m=(x)=>Math.round(x*100)/100; let over=false, soldValue=0, any=false;
+          const rows=o.items.map((it,i)=>{ const v=f.lines[i]||{}, acc=Number(it.acceptedQty!=null?it.acceptedQty:it.qty)||0;
+            const ret=Math.max(0,Math.min(acc,Number(v.goodReturn)||0)), wst=Math.max(0,Math.min(acc-ret,Number(v.wastage)||0));
+            if((Number(v.goodReturn)||0)>acc||(Number(v.wastage)||0)>acc-ret) over=true; if(ret>0||wst>0) any=true;
+            soldValue+=(acc-ret-wst)*it.price; return {acc,ret,wst,left:acc-ret-wst}; });
+          const sub=Number(o.subtotal)>0?Number(o.subtotal):o.items.reduce((n,x)=>n+x.qty*x.price,0), net=Number(o.netBill!=null?o.netBill:o.total)||0;
+          const newNet=m(Math.max(0,Math.min(Number(o.total),Number(o.total)*(soldValue/(sub||1))))), credit=m(Math.max(0,net-newNet)), excess=m(Math.max(0,credit-Math.min(dueBefore,credit)));
+          const asked=f.refundAmount===null||f.refundAmount===''?excess:m(Number(f.refundAmount)||0), refund=Math.min(credit,Math.max(excess,asked));
+          return {rows,credit,excess,refund,any,over,net,newNet,dueBefore,dueAfter:m(Math.max(0,dueBefore-credit+refund))};
+        },
+        saveSaleAdj() {
+          const k=this.saleAdjCalc();
+          this.guard(()=>{ Store.adjustSale(this.saleAdjOrder.id,{lines:this.saleAdjForm.lines,refundAmount:k.refund,method:this.saleAdjForm.method,note:this.saleAdjForm.note}); const id=this.saleAdjOrder.id; this.refresh(); this.closeModal(); this.toast('ok_sale_adjusted'); this.ordExp[id]=true; });
         },
         async shareInvoice(order) {
           const c=this.data.customers.find(x=>x.id===order.customerId);
@@ -1170,10 +1383,10 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         inRange(iso) { return (!this.dateFrom || iso >= this.dateFrom) && (!this.dateTo || iso <= this.dateTo); },
         shopNames(id) { const c = this.byId('customers', id); return c ? [c.shopEn, c.shopBn, c.contact].join(' ') : ''; },
         hasFilters() {
-          return !!(this.query || this.dateFrom || this.dateTo || this.statusFilter !== 'all' || this.areaFilter !== 'all' || this.salesmanFilter !== 'all' || this.dueFilter !== 'all' || this.methodFilter !== 'all' || this.stockFilter !== 'all');
+          return !!(this.query || this.dateFrom || this.dateTo || this.statusFilter !== 'all' || this.areaFilter !== 'all' || this.salesmanFilter !== 'all' || this.dueFilter !== 'all' || this.methodFilter !== 'all' || this.stockFilter !== 'all' || this.stkFilter !== 'all');
         },
         clearFilters() {
-          this.query = ''; this.statusFilter = 'all'; this.areaFilter = 'all'; this.salesmanFilter = 'all'; this.dueFilter = 'all'; this.methodFilter = 'all'; this.stockFilter = 'all';
+          this.query = ''; this.statusFilter = 'all'; this.areaFilter = 'all'; this.salesmanFilter = 'all'; this.dueFilter = 'all'; this.methodFilter = 'all'; this.stockFilter = 'all'; this.stkFilter = 'all';
           this.dateFrom = ''; this.dateTo = '';
         },
         setRange(a, b) { this.dateFrom = a; this.dateTo = b; },
@@ -1209,6 +1422,31 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           this.loadAccountMonth();
           this.loadAcReport();
         },
+        /* ---- double-entry journal (owner) ---- */
+        loadJournal() { this.guard(() => { this.jr = Store.journalOverview(); this.loadJrTab(); }); },
+        loadJrTab() {
+          if (this.jrTab === 'entries') this.loadJrEntries();
+          else if (this.jrTab === 'trial') this.jrTrial = Store.journalTrialBalance(this.jrMonth);
+          else this.jrRec = Store.journalReconcile(this.jrMonth);
+        },
+        setJrTab(tab) { this.jrTab = tab; this.guard(() => this.loadJrTab()); },
+        setJrMonth(v) { this.jrMonth = v; this.jrFilter.offset = 0; this.guard(() => this.loadJrTab()); },
+        loadJrEntries() {
+          const f = this.jrFilter, r = Store.journalEntries({ from: f.all ? '' : this.jrMonth + '-01', to: f.all ? '' : this.jrMonth + '-31', account: f.account === '*' ? '' : f.account, kind: f.kind === '*' ? '' : f.kind, q: f.q, offset: f.offset, limit: 50 });
+          this.jrRows = r.rows; this.jrTotal = r.total; this.jrKinds = r.kinds;
+        },
+        jrFilterChanged() { this.jrFilter.offset = 0; this.guard(() => this.loadJrEntries()); },
+        jrPage(dir) { this.jrFilter.offset = Math.max(0, this.jrFilter.offset + dir * 50); this.guard(() => this.loadJrEntries()); },
+        rebuildJournal() { if (!window.confirm(this.t('jr_rebuild_confirm'))) return; this.guard(() => { this.jr = Store.journalRebuild(); this.loadJrTab(); this.toast('ok_jr_rebuilt'); }); },
+        jrAcct(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? (this.lang === 'bn' ? a.bn : a.en) : id; },
+        jrCode(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? a.code : ''; },
+        jrSub(l) { if (l.a === 'CASH') return this.pmLabel(l.s); return (this.lang === 'bn' ? (l.sBn || l.sEn) : (l.sEn || l.sBn)) || ''; },
+        jrParty(e) { return (this.lang === 'bn' ? (e.partyBn || e.partyEn) : (e.partyEn || e.partyBn)) || ''; },
+        jrRowLabel(r) { return r.key.indexOf('cash:') === 0 ? this.pmLabel(r.key.slice(5)) : this.t('jr_row_' + r.key); },
+        jrRecRows(group) { return this.jrRec ? this.jrRec.rows.filter((r) => r.group === group) : []; },
+        jrShowing() { const a = this.jrTotal ? this.jrFilter.offset + 1 : 0, b = Math.min(this.jrTotal, this.jrFilter.offset + 50); return this.t('jr_showing', { a: this.n(a), b: this.n(b), n: this.n(this.jrTotal) }); },
+        s2JrAccount() { return this.s2Field(this.jrFilter, 'account', [{ id: '*', text: this.t('jr_all_accounts') }].concat(window.DealerJournal.ACCOUNT_IDS.map((id) => ({ id, text: this.jrCode(id) + ' · ' + this.jrAcct(id) }))), { label: this.t('jr_f_account'), onSet: () => this.jrFilterChanged() }); },
+        s2JrKind() { return this.s2Field(this.jrFilter, 'kind', [{ id: '*', text: this.t('jr_all_kinds') }].concat((this.jrKinds || []).map((k) => ({ id: k, text: this.t('jk_' + k) }))), { label: this.t('jr_f_kind'), onSet: () => this.jrFilterChanged() }); },
         /** Generic Select2 config for any form field: x-select2="s2Field(form,'method',items,{label,placeholder,search,onSet})". */
         s2Field(obj, key, items, o = {}) {
           return { value: obj[key], set: (v) => { obj[key] = v; if (o.onSet) o.onSet(v); }, items, label: o.label || '', placeholder: o.placeholder || '', search: o.search };
@@ -1224,14 +1462,16 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         s2Driver() { return this.s2Field(this, 'dispatchDriverId', this.data.users.filter((x) => x.role === 'delivery' && x.active).map((u) => ({ id: u.id, text: this.pname(u) })), { label: this.t('select_driver'), placeholder: this.t('select_driver') }); },
         /** Click on a dialog backdrop closes it, unless a Select2 list / calendar is open (that click only closes the list). */
         backdropClose() { if (document.querySelector('.select2-container--open, .flatpickr-calendar.open')) return; this.closeModal(); },
-        pmItems(list) { return (list || Store.PAYMENT_METHODS).map((m) => ({ id: m, text: this.t('pm_' + m) })); },
+        pmItems(list) { return this.accountKeys(list || Store.PAYMENT_METHODS).map((m) => ({ id: m, text: this.pmLabel(m) })); },
         purchaseDateConfig() { return this.singleDateConfig(this.purchaseForm.date,(v)=>{this.purchaseForm.date=v;}); },
         purchaseChequeDateConfig() { return this.singleDateConfig(this.purchaseForm.chequeDate,(v)=>{this.purchaseForm.chequeDate=v;}); },
         supplierChequeDateConfig() { return this.singleDateConfig(this.supplierPaymentForm.chequeDate,(v)=>{this.supplierPaymentForm.chequeDate=v;}); },
+        supplierRefundDateConfig() { return this.singleDateConfig(this.supplierRefundForm.date,(v)=>{this.supplierRefundForm.date=v;}); },
+        supplierRefundChequeDateConfig() { return this.singleDateConfig(this.supplierRefundForm.chequeDate,(v)=>{this.supplierRefundForm.chequeDate=v;}); },
         supplierPaymentDateConfig() { return this.singleDateConfig(this.supplierPaymentForm.date,(v)=>{this.supplierPaymentForm.date=v;}); },
         s2PurchaseSupplier() { return {value:this.purchaseForm.supplierId,set:v=>{this.purchaseForm.supplierId=v;},label:this.t('name'),placeholder:this.t('select_supplier'),search:true,items:this.data.suppliers.map(s=>({id:s.id,text:this.supplierName(s)}))}; },
         s2PurchaseProduct() { return {value:this.purchaseForm.productId,set:v=>{this.purchaseForm.productId=v;},label:this.t('product'),placeholder:this.t('select_product'),search:true,items:this.data.products.map(p=>({id:p.id,text:this.loc(p,'nameEn','nameBn')+' · '+p.sku}))}; },
-        s2PaymentMethod(form) { return {value:form.method,set:v=>{form.method=v;},label:this.t('method'),placeholder:this.t('method'),items:Store.PAYMENT_METHODS.map(m=>({id:m,text:this.t('pm_'+m)}))}; },
+        s2PaymentMethod(form) { return {value:form.method,set:v=>{form.method=v;},label:this.t('method'),placeholder:this.t('method'),items:this.pmItems()}; },
         s2ImportKind() { return {value:this.importKind,set:v=>{this.importKind=v;this.clearImport();},label:this.t('import_title_bulk'),placeholder:this.t('all'),items:[{id:'products',text:this.t('import_products')},{id:'customers',text:this.t('import_customers')},{id:'suppliers',text:this.t('import_suppliers')}]}; },
         clearImport() { this.importRows=[];this.importPreview=[];this.importErrors=[];this.importValidCount=0; },
         s2Status(list) {
@@ -1241,10 +1481,12 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           };
         },
         s2Method() {
-          const methods = this.company ? this.company.paymentMethods : this.paymentMethods;
+          const types = this.company ? this.company.paymentMethods : this.paymentMethods, keys = [];
+          types.forEach((m) => { const all = this.accountsOf(m); all.forEach((a) => keys.push(m + ':' + a.id)); if (!all.length || (this.data.payments || []).some((x) => x.method === m)) keys.push(m); });
+          const methods = keys;
           return {
             value: this.methodFilter, set: (v) => { this.methodFilter = v || 'all'; }, label: this.t('method'),
-            items: [{ id: 'all', text: this.t('all_methods') }].concat(methods.map((m) => ({ id: m, text: this.t('pm_' + m) })))
+            items: [{ id: 'all', text: this.t('all_methods') }].concat(methods.map((m) => ({ id: m, text: this.pmLabel(m) })))
           };
         },
         s2Area() {
@@ -1321,7 +1563,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         },
         ledgerLabel(r) {
           if (r.type === 'bill') return this.t('ledger_bill') + ' · ' + r.ref;
-          if (r.type === 'payment') return this.t('ledger_payment') + (r.ref ? ' · ' + r.ref.replace('_', ' ') : '') + (r.note ? ' · ' + r.note : '');
+          if (r.type === 'payment') return this.t('ledger_payment') + (r.ref ? ' · ' + this.pmLabel(r.ref) : '') + (r.note ? ' · ' + r.note : '');
           return this.t('ledger_adjustment');
         },
         orderCustomer() { return this.data.customers.find((c) => c.id === this.orderForm.customerId) || null; },
