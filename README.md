@@ -6,6 +6,7 @@
   Service worker and install prompt do not work from `file://`.
 - **On a phone:** use an https URL. A plain `http://192.168.x.x` address will not register the service worker.
 - After changing files on a live deployment, bump `CACHE` in `sw.js`.
+- **Real deployment:** set `window.DEALER_CONFIG = { demo: false }` in `index.html` to hide demo-only controls (currently the top-bar Switch role). Quick login and Reset demo data on the login screen are not behind this flag yet.
 
 ## Demo logins
 Password for all seeded accounts: `123456` (or use Quick login).

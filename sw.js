@@ -1,7 +1,7 @@
 /* Offline support. Bump CACHE when you deploy changed files. */
-const CACHE = 'dealer-app-v48';
+const CACHE = 'dealer-app-v63';
 const SHELL = [
-  './', './index.html', './css/app.css', './css/dashboard-polish.css', './css/rep-compact.css', './css/order-quick.css', './css/orders-ui.css', './css/settlement.css', './css/stock.css', './css/hr.css', './css/journal.css',
+  './', './index.html', './css/app.css', './css/dashboard-polish.css', './css/rep-compact.css', './css/order-quick.css', './css/orders-ui.css', './css/settlement.css', './css/stock.css', './css/hr.css', './css/journal.css', './css/theme-dark-auto.css', './css/theme-dash.css', './css/purchase-ui.css', './css/ux-fixes.css', './css/more-menu.css', './css/dashboard-compact.css', './css/reports-ui.css', './css/accounts-ui.css',
   './js/journal.js', './js/store.js', './js/i18n.js', './js/pwa.js', './js/app.js',
   './templates/products-template.xlsx', './templates/customers-template.xlsx', './templates/suppliers-template.xlsx',
   './vendor/jquery.min.js', './vendor/select2.min.js', './vendor/select2.min.css',
