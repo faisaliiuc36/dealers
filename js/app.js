@@ -14,6 +14,16 @@
     delivery: [['dashboard', 'home'], ['deliveries', 'truck'], ['dues','wallet'], ['payments', 'wallet'], ['access', 'shield']]
   };
 
+  // Sidebar / More-sheet groups (owner and operator). Dashboard stays on top and "My Access" at the bottom, ungrouped.
+  const NAV_GROUPS = [
+    ['nav_g_sell', ['orders', 'settlement', 'customers']],
+    ['nav_g_stock', ['products', 'stock', 'suppliers', 'purchases']],
+    ['nav_g_money', ['payments', 'dues', 'payaccounts', 'partners']],
+    ['nav_g_employees', ['employees', 'team']],
+    ['nav_g_accounts', ['monthly', 'accounts', 'journal']],
+    ['nav_g_setup', ['reports', 'imports']]
+  ];
+
   // 24x24 outline icon paths
   const ICONS = {
     layers: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
@@ -56,12 +66,15 @@
     filter: 'M3 5h18l-7 8v6l-4-2v-4z',
     bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
     menu: 'M4 7h16M4 12h16M4 17h16',
+    arrowur: 'M7 17L17 7M8 7h9v9',
+    sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+    moon: 'M21 13A9 9 0 1111 3a7 7 0 0010 10z',
     globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'
   };
 
   // Icon + tint for each dashboard stat card
   const STAT_ICON = {
-    today_sales: 'trend', today_collection: 'wallet', total_due: 'alert', low_stock: 'box',
+    today_sales: 'trend', today_collection: 'wallet', total_due: 'alert', out_of_stock: 'alert', low_stock: 'box',
     pending_orders: 'clock', in_transit: 'truck',
     my_sales_today: 'trend', my_collection_today: 'wallet', my_shops: 'store', my_due: 'alert', today_orders: 'clipboard',
     accepted_orders: 'checkc', returned_orders: 'swap',
@@ -147,11 +160,26 @@
             placeholder: c.placeholder || '',
             minimumResultsForSearch: searchable ? 0 : Infinity,
             dropdownParent: $(document.body),
-            language: { noResults: () => c.empty || '—' }
+            language: { noResults: () => c.empty || '—' },
+            // tags: the person may type a value that is not in the list yet
+            ...(c.tags ? {
+              tags: true,
+              createTag: (p) => {
+                const term = String(p.term || '').trim().replace(/\s+/g, ' ');
+                if (!term) return null;
+                const low = term.toLowerCase();
+                if (c.items.some((i) => String(i.id).toLowerCase() === low || String(i.text).toLowerCase() === low)) return null; // already in the list
+                return { id: term, text: term, isNew: true };
+              },
+              templateResult: (d) => (d.isNew ? (c.addLabel || '+ Add') + ' “' + d.text + '”' : d.text),
+              language: { noResults: () => c.empty || '—', inputTooShort: () => '' }
+            } : {})
           });
           const inst = $el.data('select2');
           if (inst && c.label) inst.$selection.attr('aria-label', c.label);
         }
+        // a typed (tag) value has no <option> yet after a rebuild: add it so it stays selected
+        if (c.tags && value && !Array.from(el.options).some((o) => o.value === value)) el.appendChild(new Option(value, value));
         $el.val(Array.isArray(value) ? value.slice() : value).trigger('change.select2');
       });
       cleanup(() => { $el.off('change', onChange); $el.off('select2:open', onOpen); destroy(); });
@@ -271,18 +299,22 @@
         lang: I18n.getLang(),
         online: navigator.onLine,
         user: null, company: null,
-        data: { users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] },
+        data: { users: [], products: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], purchaseOrders: [], supplierPayments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] },
         companies: [], overview: null,
         accounts: [], accountCompanies: [],
         page: 'dashboard',
         switcherOpen: false, demoTab: '',
+        /** Demo-only controls (Switch role). Off unless index.html says window.DEALER_CONFIG.demo = true. */
+        demoControls: !!(window.DEALER_CONFIG && window.DEALER_CONFIG.demo),
+        /** Row actions menu (Products): one shared menu, opened under the ⋯ button that was tapped. */
+        rowMenu: { id: null, x: 0, y: 0 },
 
         loginForm: { phone: '', password: '' }, loginError: '',
-        ordExp: {}, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', stkShowEmpty: false, movView: null, initForm: {}, adjForm: {}, adjBatchId: '',
-        dateFrom: '', dateTo: '', reportType: 'stock', reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
+        ordExp: {}, ordMenu: {}, filtersOpen: false, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', pendingNav: null, stkShowEmpty: false, movView: null, navClosed: (() => { try { const v = JSON.parse(localStorage.getItem('dealerApp.navClosed') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(), osForm: { date: '', rows: {} }, osQ: '', initForm: {}, adjForm: {}, adjBatchId: '',
+        dateFrom: '', dateTo: '', reportType: 'stock', reportQuery: '', payTab: 'transfers', obEdit: false, reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
         menuOpen: false,
         modal: null, // 'company' | 'owner' | 'confirm' | operational forms
-        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',productId:'',qty:1,unitCost:0,paid:0,date:Store.localDate(),method:'cash'}, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, jrMonth:Store.localDate().slice(0,7), jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
+        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
         orderForm: {customerId:'',date:Store.localDate(),items:[],discount:0,discountMode:'percent',vat:0,vatMode:'percent',note:''}, orderQ:'', orderAdj:false,
         dispatchOrder:null, dispatchDriverId:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
         form: blankCompany(), editingId: null,
@@ -302,11 +334,13 @@
         init() {
           this.applyLang();
           // Lock page scroll while any dialog is open (the dialog itself scrolls).
-          this.$watch(() => !!(this.modal || this.switcherOpen), (open) => document.body.classList.toggle('modal-open', open));
+          this.$watch(() => !!(this.modal || this.switcherOpen || this.moreMenu), (open) => document.body.classList.toggle('modal-open', open));
           try { Store.init(); } catch (e) { this.fatal = e.code || 'e_unknown'; this.ready = true; return; }
           this.refresh();
           this.route();
           window.addEventListener('hashchange', () => this.route());
+          window.addEventListener('resize', () => this.closeRowMenu());
+          window.addEventListener('scroll', () => { if (this.rowMenu.id) this.closeRowMenu(); }, true);
           window.addEventListener('online', () => { this.online = true; });
           window.addEventListener('offline', () => { this.online = false; });
           Store.subscribe(() => { // changes made in another tab
@@ -367,6 +401,10 @@
           this.page = allowed ? wanted : 'dashboard';
           if (this.user && !allowed) history.replaceState(null, '', '#/dashboard');
           this.clearFilters(); this.movView = null;
+          if (this.pendingNav) { Object.assign(this, this.pendingNav); this.pendingNav = null; }
+          this.filtersOpen = false; this.ordMenu = {};
+          /* Delivery man: open on the orders still to deliver, so the day's work is the first thing on screen. */
+          if (this.user && this.user.role === 'delivery' && this.page === 'deliveries' && this.statusFilter === 'all' && !this.dateFrom && !this.dateTo && this.data.orders.some((o) => o.status === 'out_for_delivery')) this.statusFilter = 'out_for_delivery';
           if (this.page === 'settlement') this.loadSettle();
           this.moreMenu = false;
           this.closeModal();
@@ -442,7 +480,7 @@
           const d=this.data, money=n=>Number(n||0), users=d.users||[], products=d.products||[], customers=d.customers||[];
           const settlementsIn=(d.settlements||[]).filter(s=>this.reportInRange(s.date)), orders=(d.orders||[]).filter(o=>this.reportInRange(o.date)), payments=(d.payments||[]).filter(p=>this.reportInRange(p.date));
           const name=(id,field='nameEn')=>{const x=users.concat(d.suppliers||[],customers).find(v=>v.id===id);return x?(x[field]||x.nameEn||x.shopEn||x.name||id):id||'—';};
-          const unitCost=id=>{const p=products.find(x=>x.id===id)||{};if(money(p.cost||p.purchasePrice))return money(p.cost||p.purchasePrice);const latest=(d.purchases||[]).filter(x=>x.productId===id&&money(x.unitCost)>0).sort((x,y)=>String(y.date).localeCompare(String(x.date)))[0];return money(latest?.unitCost);};
+          const unitCost=id=>{const p=products.find(x=>x.id===id)||{};if(money(p.cost||p.purchasePrice))return money(p.cost||p.purchasePrice);const latest=(d.purchases||[]).filter(x=>Store.purchaseLines(x).some(l=>l.productId===id&&money(l.unitCost)>0)).sort((x,y)=>String(y.date).localeCompare(String(x.date)))[0];return money(latest&&Store.purchaseLines(latest).find(l=>l.productId===id)?.unitCost);};
           // Batch costing: a line carries the cost of the batches it was drawn from; older lines fall back to the last purchase cost.
           const lineCogs=it=>it.cost!=null?money(it.cost):money(it.acceptedQty??it.qty)*unitCost(it.productId);
           const lineWaste=it=>it.wasteCost!=null?money(it.wasteCost):money(it.wastageQty)*unitCost(it.productId);
@@ -450,8 +488,8 @@
           let rows=[], columns=[];
           switch(this.reportType) {
             case 'stock':
-              columns=['SKU','Product','Unit','Stock','Reorder level','Stock value'];
-              rows=products.map(p=>[p.sku,this.loc(p,'nameEn','nameBn'),p.unit,p.stock,p.reorderLevel,stockValue(p)]);
+              columns=['SKU','Product','Unit','Stock','Reorder level','Stock value','Status'];
+              rows=products.map(p=>{const st=this.stockState(p);return [p.sku,this.loc(p,'nameEn','nameBn'),p.unit,p.stock,p.reorderLevel,stockValue(p),st==='out'?this.t('st_out'):st==='low'?this.t('low_stock'):this.t('stk_in_stock')];});
               break;
             case 'batch_stock':
               columns=['SKU','Product','Batch','Received','Expiry','Qty in','Left','Unit cost','Stock value'];
@@ -512,12 +550,38 @@
               break;
           }
           if(this.lang==='bn') {
-            const labels={'Date':'তারিখ','Type':'ধরন','Details':'বিবরণ','In':'জমা','Out':'খরচ','Balance':'স্থিতি','Phone':'ফোন','0–30 days':'০–৩০ দিন','31–60 days':'৩১–৬০ দিন','61–90 days':'৬১–৯০ দিন','Over 90 days':'৯০ দিনের বেশি','Total':'মোট','Advance / credit':'অগ্রিম / ক্রেডিট','Customer':'গ্রাহক','SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Refunds':'ফেরত পাওয়া','Receivable':'সরবরাহকারীর কাছে পাওনা','Returns':'ফেরত','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
+            const labels={'Status':'অবস্থা','Date':'তারিখ','Type':'ধরন','Details':'বিবরণ','In':'জমা','Out':'খরচ','Balance':'স্থিতি','Phone':'ফোন','0–30 days':'০–৩০ দিন','31–60 days':'৩১–৬০ দিন','61–90 days':'৬১–৯০ দিন','Over 90 days':'৯০ দিনের বেশি','Total':'মোট','Advance / credit':'অগ্রিম / ক্রেডিট','Customer':'গ্রাহক','SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Refunds':'ফেরত পাওয়া','Receivable':'সরবরাহকারীর কাছে পাওনা','Returns':'ফেরত','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
             columns=columns.map(c=>labels[c]||c);
           }
           // columns that hold counts/quantities (shown as plain numbers, not as taka)
           const qty={product_profit:[2],stock:[3,4],batch_stock:[5,6],batch_profit:[5,6,7],salesman:[1],delivery:[1],sales:[1],wastage:[4]}[this.reportType]||[];
           return {columns,rows,qty};
+        },
+        /** Reports grouped for the left-hand list (Sales, Stock, Money, People, Profit). Only reports this role can open. */
+        reportGroups() {
+          const bn = this.lang === 'bn', by = Object.fromEntries(this.reportDefinitions().map((d) => [d.id, d.name]));
+          const G = [[bn ? 'বিক্রয়' : 'Sales', ['sales', 'collection']], [bn ? 'স্টক' : 'Stock', ['stock', 'batch_stock', 'wastage']], [bn ? 'টাকা' : 'Money', ['cashbook', 'supplier', 'aging_customer', 'aging_supplier']], [bn ? 'মানুষ' : 'People', ['salesman', 'delivery']], [bn ? 'লাভ' : 'Profit', ['profit', 'product_profit', 'batch_profit']]];
+          return G.map((g) => ({ title: g[0], items: g[1].filter((id) => by[id]).map((id) => ({ id, name: by[id] })) })).filter((g) => g.items.length);
+        },
+        setReportType(id) { this.reportType = id; this.reportQuery = ''; },
+        s2ReportType() {
+          return this.s2Field(this, 'reportType', this.reportDefinitions().map((d) => ({ id: d.id, text: d.name })), { label: this.bl('Report', 'রিপোর্ট'), search: false, onSet: () => { this.reportQuery = ''; } });
+        },
+        /** What the Reports page shows: search-filtered rows, 4 summary tiles, a totals row and which columns are numbers. */
+        reportView() {
+          const r = this.reportRows(), bn = this.lang === 'bn', q = (this.reportQuery || '').trim().toLowerCase();
+          const isTotal = (row) => row.some((c) => c === 'Total' || c === 'মোট');
+          const data = r.rows.filter((row) => !isTotal(row));
+          const shown = q ? data.filter((row) => row.join(' ').toLowerCase().includes(q)) : r.rows;
+          const shownData = shown.filter((row) => !isTotal(row));
+          const SUM = { stock: [3, 5], batch_stock: [6, 8], product_profit: [3, 4, 6], batch_profit: [8, 9, 11], supplier: [2, 3, 6], salesman: [2, 5, 6], delivery: [1, 5], collection: [2, 3], sales: [2, 5, 6], wastage: [4, 5], cashbook: [3, 4], aging_customer: [6, 5, 2], aging_supplier: [6, 5, 2], profit: [1, 2, 4] };
+          const cols = SUM[this.reportType] || [];
+          const fmt = (i, v) => (r.qty.includes(i) ? this.n(v) : this.taka(v));
+          const sum = (i) => shownData.reduce((a, row) => a + (typeof row[i] === 'number' ? row[i] : 0), 0);
+          const tiles = [{ l: bn ? 'রেকর্ড' : 'Records', v: this.n(shownData.length) }].concat(cols.slice(0, 3).map((i) => ({ l: r.columns[i], v: fmt(i, sum(i)) })));
+          const foot = this.reportType !== 'product_profit' && cols.length && shownData.length ? r.columns.map((c, i) => (i === 0 ? (bn ? 'মোট' : 'Total') : cols.includes(i) ? fmt(i, sum(i)) : '')) : null;
+          const num = r.columns.map((c, i) => { const v = (shownData.find((row) => row[i] !== '' && row[i] != null) || [])[i]; return typeof v === 'number' || (typeof v === 'string' && /^-?[\d.,]+%$/.test(v)); });
+          return { columns: r.columns, rows: shown, qty: r.qty, tiles, foot, num, count: shownData.length };
         },
         reportExportCsv() {
           const r=this.reportRows(), quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -614,6 +678,23 @@
         savePayAccountForm() { this.guard(() => { Store.savePaymentAccount(this.payAccountForm); this.closeModal(); this.refresh(); this.toast('ok_account_saved'); }); },
         bottomItems() { const a = this.navItems(); return a.length > 5 ? a.slice(0, 4) : a; },
         moreItems() { const a = this.navItems(); return a.length > 5 ? a.slice(4) : []; },
+        /** Sidebar group open/closed. A group that holds the current page never stays hidden. Choice is remembered on this device. */
+        navIsOpen(g) { return !g.label || !this.navClosed.includes(g.key) || g.items.some((i) => i.id === this.page); },
+        navToggle(g) {
+          this.navClosed = this.navClosed.includes(g.key) ? this.navClosed.filter((k) => k !== g.key) : [...this.navClosed, g.key];
+          try { localStorage.setItem('dealerApp.navClosed', JSON.stringify(this.navClosed)); } catch (e) { /* private mode: still works for this session */ }
+        },
+        /** Menu items split into labelled groups. Short menus (sales rep, delivery man, super admin) stay one flat list. */
+        navGroups(items) {
+          const all = this.navItems();
+          if (all.length <= 8) return [{ key: 'flat', label: '', items }];
+          const grouped = new Set(NAV_GROUPS.flatMap((g) => g[1]));
+          const pick = (list) => items.filter((i) => list.includes(i.id)).sort((a, b) => list.indexOf(a.id) - list.indexOf(b.id));
+          const out = [{ key: 'top', label: '', items: items.filter((i) => i.id === 'dashboard') }];
+          NAV_GROUPS.forEach(([label, list]) => out.push({ key: label, label, items: pick(list) }));
+          out.push({ key: 'end', label: '', items: items.filter((i) => i.id !== 'dashboard' && !grouped.has(i.id)) });
+          return out.filter((g) => g.items.length);
+        },
         moreActive() { return this.moreItems().some((i) => i.id === this.page); },
         /* ----------------------------------------- accounts: process -> view (Income Statement / Balance Sheet) */
         loadAcReport() {
@@ -722,18 +803,106 @@
         totalPayable() { return this.data.suppliers.reduce((v,s)=>v+this.supplierPayable(s),0); },
         totalSupplierReceivable() { return this.data.suppliers.reduce((v,s)=>v+this.supplierReceivable(s),0); },
         ledgerBalText(v) { return v < 0 ? this.taka(-v)+' '+this.t('sup_recv_tag') : this.taka(v); },
-        openPurchase() { this.purchaseForm={supplierId:this.data.suppliers[0]?.id||'',productId:this.data.products[0]?.id||'',qty:1,unitCost:0,paid:0,date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',note:'',batchNo:'',expiry:''}; this.modal='purchase'; },
+        /* ------------------------------------------------ purchase orders & purchases received */
+        canReceivePO() { return !!this.user && this.user.role==='owner'; },
+        openPO() {
+          this.errors={}; this.formError=''; this.purQ=''; this.purChip='all'; this.purNote=false;
+          this.poForm={supplierId:this.data.suppliers[0]?.id||'',items:[],date:Store.localDate(),note:''}; this.modal='po';
+        },
+        /** Opens "Purchase received". With an order it is that order, supplier fixed, its items preselected at the last known cost. */
+        openPurchase(order) {
+          this.errors={}; this.formError=''; this.purQ=''; this.purChip='all'; this.purNote=false;
+          this.purchaseForm={orderId:order?order.id:'',supplierId:order?order.supplierId:(this.data.suppliers[0]?.id||''),invoiceNo:'',date:Store.localDate(),paid:0,paidFull:false,method:'cash',chequeNo:'',chequeDate:'',note:order?(order.note||''):'',
+            items:order?order.items.filter(l=>this.data.products.some(p=>p.id===l.productId)).map(l=>({productId:l.productId,qty:l.qty,unitCost:this.lastCost(l.productId),expiry:''})):[]};
+          this.purView=null; this.modal='purchase';
+        },
+        /** Last cost we paid for a product: newest stock batch, else the product's own cost. */
+        lastCost(pid) {
+          const b=(this.data.batches||[]).filter(x=>x.productId===pid&&Number(x.unitCost)>0).sort((x,y)=>String(y.date).localeCompare(String(x.date))||String(y.createdAt).localeCompare(String(x.createdAt)))[0];
+          if(b) return Number(b.unitCost);
+          const p=this.data.products.find(x=>x.id===pid); return Number(p&&p.costPrice)||0;
+        },
+        stockState(p) { const st=Number(p.stock)||0; return st<=0?'out':(st<=Number(p.reorderLevel||0)?'low':'ok'); },
+        outOfStockProducts() { return this.data.products.filter(p=>this.stockState(p)==='out'); },
+        lowStockProducts() { return this.data.products.filter(p=>this.stockState(p)==='low'); },
+        /** Product list for the item picker: search + chip (all / out of stock / low stock / selected). */
+        purProducts(form) {
+          const q=this.purQ.trim().toLowerCase(), chosen=new Set((form.items||[]).map(x=>x.productId));
+          return this.data.products.filter(p=>{
+            if(q && ![p.nameEn,p.nameBn,p.sku].join(' ').toLowerCase().includes(q)) return false;
+            if(this.purChip==='out') return this.stockState(p)==='out';
+            if(this.purChip==='low') return this.stockState(p)==='low';
+            if(this.purChip==='sel') return chosen.has(p.id);
+            return true;
+          });
+        },
+        purLine(form,pid) { return (form.items||[]).find(x=>x.productId===pid); },
+        purStep(form,p,d,po) {
+          const items=form.items, i=items.findIndex(x=>x.productId===p.id);
+          if(i<0){ if(d>0) items.push(po?{productId:p.id,qty:this.suggestQty(p)}:{productId:p.id,qty:1,unitCost:this.lastCost(p.id),expiry:''}); return; }
+          const q=Number(items[i].qty||0)+d; if(q<=0) items.splice(i,1); else items[i].qty=q;
+        },
+        /** Suggested order quantity: up to the reorder level, at least 1. */
+        suggestQty(p) { return Math.max(1,Math.ceil(Number(p.reorderLevel||0)-Number(p.stock||0))); },
+        poAddOutOfStock() { this.outOfStockProducts().forEach(p=>{ if(!this.purLine(this.poForm,p.id)) this.poForm.items.push({productId:p.id,qty:this.suggestQty(p)}); }); },
+        poQty() { return (this.poForm.items||[]).reduce((n,x)=>n+Number(x.qty||0),0); },
+        poCanSave() { return !!this.poForm.supplierId && this.poForm.items.length>0 && this.poForm.items.every(x=>Number(x.qty)>0); },
+        savePOForm() { this.guard(()=>{ Store.createPurchaseOrder(this.poForm); this.closeModal(); this.refresh(); this.toast('ok_po_saved'); }); },
+        cancelPO(o) {
+          if(!confirm(this.bl('Cancel purchase order '+o.number+'? Nothing was received, so stock and accounts are not affected.','ক্রয় অর্ডার '+o.number+' বাতিল করবেন? কিছু গ্রহণ করা হয়নি, তাই স্টক ও হিসাব বদলাবে না।'))) return;
+          this.guard(()=>{ Store.cancelPurchaseOrder(o.id); this.purView=null; this.closeModal(); this.refresh(); this.toast('ok_po_cancelled'); });
+        },
+        purchaseTotal() { return Math.round((this.purchaseForm.items||[]).reduce((n,x)=>n+Number(x.qty||0)*Number(x.unitCost||0),0)*100)/100; },
+        purPaid() { const t=this.purchaseTotal(); return this.purchaseForm.paidFull?t:Math.max(0,Math.min(t,Number(this.purchaseForm.paid)||0)); },
+        purCanSave() { const f=this.purchaseForm; return !!f.supplierId && !!String(f.invoiceNo||'').trim() && f.items.length>0 && f.items.every(x=>Number(x.qty)>0&&Number(x.unitCost)>=0&&x.unitCost!==''&&x.unitCost!==null); },
+        savePurchaseForm() {
+          const f=this.purchaseForm, rec=f.orderId;
+          this.guard(()=>{ Store.createPurchase(Object.assign({},f,{paid:this.purPaid()})); this.closeModal(); this.refresh(); this.toast(rec?'ok_po_received':'ok_purchase_saved'); });
+        },
+        /** One list for both kinds, newest first. */
+        purchaseRows() {
+          const sup=id=>this.data.suppliers.find(s=>s.id===id);
+          const po=(this.data.purchaseOrders||[]).map(o=>({kind:'po',id:o.id,number:o.number,date:o.date,sortKey:o.createdAt||o.date,supplierId:o.supplierId,invoiceNo:'',items:o.items,total:null,paid:null,due:null,status:o.status,src:o}));
+          const pr=(this.data.purchases||[]).map(x=>({kind:'pur',id:x.id,number:x.number,date:x.date,sortKey:x.date+x.number,supplierId:x.supplierId,invoiceNo:x.invoiceNo||'',items:Store.purchaseLines(x),total:x.total,paid:x.paid,due:x.due,status:x.due>0?'due':'paid',src:x}));
+          return po.concat(pr).filter(r=>this.purTab==='all'||(this.purTab==='po'?r.kind==='po':r.kind==='pur')).sort((a,b)=>b.date.localeCompare(a.date)||String(b.sortKey).localeCompare(String(a.sortKey)));
+        },
+        purCount(kind) { return kind==='po'?(this.data.purchaseOrders||[]).length:(this.data.purchases||[]).length; },
+        openPOCount() { return (this.data.purchaseOrders||[]).filter(o=>o.status==='open').length; },
+        prodOf(id) { return this.data.products.find(p=>p.id===id)||{}; },
+        itemName(l) { return this.loc(this.prodOf(l.productId),'nameEn','nameBn'); },
+        itemsSummary(r) {
+          const live=r.kind==='po'&&r.status==='open';
+          const a=r.items.slice(0,3).map(l=>{ const st=Number(this.prodOf(l.productId).stock)||0; return {t:this.itemName(l)+' × '+this.n(l.qty), s:live?(st<=0?this.bl('Out of stock','স্টক নেই'):this.bl('Stock ','স্টক ')+this.n(st)):'', bad:live&&st<=0}; });
+          if(r.items.length>3) a.push({t:'+'+this.n(r.items.length-3)+' '+this.bl('more','আরও'),s:'',bad:false});
+          return a;
+        },
+        poStatusClass(st) { return st==='open'?'badge-amber':(st==='received'?'badge-green':'badge-slate'); },
+        poStatusText(st) { return ({open:this.bl('Open','অপেক্ষমান'),received:this.bl('Received','গৃহীত'),cancelled:this.bl('Cancelled','বাতিল'),due:this.bl('Due','বাকি'),paid:this.bl('Paid','পরিশোধিত')})[st]||st; },
+        openPurView(r) { this.purView=r; this.modal='purView'; },
+        purViewReceivedAs() { const r=this.purView; if(!r||r.kind!=='po'||!r.src.receivedPurchaseId) return null; return (this.data.purchases||[]).find(x=>x.id===r.src.receivedPurchaseId)||null; },
+        purViewOrder() { const r=this.purView; if(!r||r.kind!=='pur'||!r.src.orderId) return null; return (this.data.purchaseOrders||[]).find(x=>x.id===r.src.orderId)||null; },
+        s2Supplier(form) { return this.s2Field(form,'supplierId',this.data.suppliers.map(s=>({id:s.id,text:this.supplierName(s)})),{label:this.t('name'),placeholder:this.t('select_supplier')}); },
         /* ------------------------------------------------ products & batches */
         isOwner() { return !!this.user && this.user.role==='owner'; },
         canSeeCost() { return !!this.user && ['owner','operator'].includes(this.user.role); },
         openProduct(p) { this.errors={}; this.formError=''; this.productForm = p ? {id:p.id,sku:p.sku,nameEn:p.nameEn,nameBn:p.nameBn,unit:p.unit,price:p.price,reorderLevel:p.reorderLevel} : {sku:'',nameEn:'',nameBn:'',unit:'piece',price:0,reorderLevel:0,openingStock:0,openingCost:0,openingBatchNo:'',openingDate:Store.localDate(),openingExpiry:''}; this.modal='product'; },
         saveProductForm() { this.guard(()=>{ const editing=!!this.productForm.id; Store.saveProduct(this.productForm); this.closeModal(); this.refresh(); this.toast(editing?'ok_product_updated':'ok_product_saved'); }); },
-        s2ProductUnit() { return this.s2Field(this.productForm,'unit',['piece','bottle','bag','packet','carton','case','box','kg','litre','dozen'].map(u=>({id:u,text:this.t('unit_'+u)})),{label:this.t('unit'),search:false}); },
+        BASE_UNITS: ['piece','bottle','bag','packet','carton','case','box','kg','litre','dozen'],
+         /** Label for a unit: built-in units are translated, units the owner typed are shown as typed. */
+         unitLabel(u) { return this.BASE_UNITS.includes(u) ? this.t('unit_'+u) : (u||''); },
+         /** Built-in units, then every other unit saved on a product (so a unit typed once shows up in the list next time). */
+         unitList() {
+           const seen=new Set(this.BASE_UNITS.map(u=>u.toLowerCase())), extra=[];
+           (this.data.products||[]).forEach(p=>{ const u=String(p.unit||'').trim(); if(u&&!seen.has(u.toLowerCase())){ seen.add(u.toLowerCase()); extra.push(u); } });
+           extra.sort((a,b)=>a.localeCompare(b));
+           return this.BASE_UNITS.concat(extra);
+         },
+         s2ProductUnit() { return this.s2Field(this.productForm,'unit',this.unitList().map(u=>({id:u,text:this.unitLabel(u)})),{label:this.t('unit'),placeholder:this.bl('Select or type a unit','একক বাছুন বা লিখুন'),tags:true,addLabel:this.bl('+ Add','+ যোগ করুন')}); },
         /* ------------------------------------------------ Stock menu (owner + operator) */
         stockRows() {
           const q = this.query.trim().toLowerCase();
           return this.data.products.filter((p) =>
-            (this.stkFilter === 'all' || (this.stkFilter === 'in') === (p.stock > 0)) &&
+            (this.stkFilter === 'all' || (this.stkFilter === 'low' ? this.stockState(p) === 'low' : (this.stkFilter === 'in') === (p.stock > 0))) &&
             (!q || [p.nameEn, p.nameBn, p.sku].join(' ').toLowerCase().includes(q)))
             .sort((a, b) => String(a.nameEn).localeCompare(String(b.nameEn)));
         },
@@ -749,31 +918,35 @@
         batchValue(pid) { return (this.data.batches || []).filter((b) => b.productId === pid).reduce((v, b) => v + b.remaining * b.unitCost, 0); },
         s2StockLevel() {
           return { value: this.stkFilter, set: (v) => { this.stkFilter = v || 'all'; }, label: this.t('stock'),
-            items: [{ id: 'all', text: this.t('all_stock') }, { id: 'in', text: this.t('stk_in_stock') }, { id: 'out', text: this.t('stk_no_stock') }] };
+            items: [{ id: 'all', text: this.t('all_stock') }, { id: 'in', text: this.t('stk_in_stock') }, { id: 'low', text: this.t('low_stock') }, { id: 'out', text: this.t('stk_no_stock') }] };
         },
-        openInitStock(p) {
-          this.errors = {}; this.formError = '';
-          this.initForm = { productId: p.id, qty: '', cost: '', value: '', basis: 'cost', price: p.price || '', date: Store.localDate() };
+        /* Opening stock sheet: every product that has never had stock, one qty + cost field each, one Save. */
+        openingCandidates() {
+          const had = new Set((this.data.batches || []).map((b) => b.productId));
+          return this.data.products.filter((p) => !(Number(p.stock) > 0) && !had.has(p.id))
+            .sort((a, b) => String(a.nameEn).localeCompare(String(b.nameEn)));
+        },
+        openOpeningStock() {
+          this.errors = {}; this.formError = ''; this.osQ = '';
+          const rows = {}; this.openingCandidates().forEach((p) => { rows[p.id] = { qty: '', cost: '' }; });
+          this.osForm = { date: Store.localDate(), rows };
           this.modal = 'initStock';
         },
-        initProduct() { return this.data.products.find((p) => p.id === this.initForm.productId) || {}; },
-        /* quantity, cost per item and full value are linked: whichever was typed last wins, the other is worked out */
-        initRecalc() {
-          const f = this.initForm, q = Number(f.qty);
-          if (!(q > 0)) return;
-          if (f.basis === 'value' && Number(f.value) > 0) f.cost = String(Math.round(Number(f.value) / q * 10000) / 10000);
-          else if (Number(f.cost) > 0) f.value = String(Math.round(q * Number(f.cost) * 100) / 100);
+        osRows() {
+          const q = (this.osQ || '').trim().toLowerCase();
+          return this.openingCandidates().filter((p) => !q || [p.nameEn, p.nameBn, p.sku].join(' ').toLowerCase().includes(q));
         },
-        setInitQty(v) { this.initForm.qty = v; this.initRecalc(); },
-        setInitCost(v) { const f = this.initForm; f.cost = v; f.basis = 'cost'; const q = Number(f.qty); f.value = q > 0 && Number(v) > 0 ? String(Math.round(q * Number(v) * 100) / 100) : ''; },
-        setInitValue(v) { const f = this.initForm; f.value = v; f.basis = 'value'; const q = Number(f.qty); f.cost = q > 0 && Number(v) > 0 ? String(Math.round(Number(v) / q * 10000) / 10000) : ''; },
-        initMargin() { const f = this.initForm, c = Number(f.cost), pr = Number(f.price); return c > 0 && pr > 0 ? Math.round((pr - c) / pr * 1000) / 10 : null; },
-        saveInitStock() {
-          const f = this.initForm;
-          this.guard(() => {
-            Store.addInitialStock({ productId: f.productId, qty: f.qty === '' ? NaN : Number(f.qty), unitCost: Number(f.cost), totalValue: Number(f.value), basis: f.basis, price: f.price === '' ? NaN : Number(f.price), date: f.date });
-            this.closeModal(); this.refresh(); this.toast('ok_stock_added');
-          });
+        osRow(id) { return (this.osForm.rows && this.osForm.rows[id]) || { qty: '', cost: '' }; },
+        osFilled() { return Object.values(this.osForm.rows || {}).filter((r) => String(r.qty).trim() !== '' || String(r.cost).trim() !== '').length; },
+        osTotal() { return Object.values(this.osForm.rows || {}).reduce((v, r) => v + (Number(r.qty) > 0 && Number(r.cost) > 0 ? Number(r.qty) * Number(r.cost) : 0), 0); },
+        saveOpeningStock() {
+          const rows = this.osForm.rows || {}, items = [];
+          Object.keys(rows).forEach((id) => { const r = rows[id]; if (String(r.qty).trim() !== '' || String(r.cost).trim() !== '') items.push({ productId: id, qty: r.qty === '' ? NaN : Number(r.qty), unitCost: r.cost === '' ? NaN : Number(r.cost) }); });
+          if (!items.length) { this.errors = {}; this.formError = 'err_os_none'; return; }
+          this.errors = {}; this.formError = '';
+          let saved = 0;
+          const ok = this.guard(() => { saved = Store.addInitialStockBulk({ date: this.osForm.date, items }); });
+          if (ok) { this.closeModal(); this.refresh(); this.toast('ok_stock_added'); }
         },
         /* wastage / damage and return to supplier: both act on one batch */
         adjBatch() { return (this.data.batches || []).find((b) => b.id === this.adjBatchId) || {}; },
@@ -823,13 +996,25 @@
         productBatches(pid) { return (this.data.batches||[]).filter(b=>b.productId===pid).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.createdAt).localeCompare(String(b.createdAt))); },
         productAvgCost(p) { const bs=this.productBatches(p.id).filter(b=>b.remaining>0), q=bs.reduce((n,b)=>n+b.remaining,0); return q?bs.reduce((n,b)=>n+b.remaining*b.unitCost,0)/q:0; },
         productMargin(p) { const c=this.productAvgCost(p); return c>0&&p.price>0?Math.round((p.price-c)/p.price*1000)/10:null; },
+        /** Margin as the table shows it: one decimal at most (28.6%, 0%, -33.3%), digits follow the language. */
+        marginText(p) { const m = this.productMargin(p); return m === null ? '—' : this.d(String(m)) + '%'; },
         openBatches(p) { this.batchProductId=p.id; this.modal='batches'; },
+        openRowMenu(ev, p) {
+          if (this.rowMenu.id === p.id) { this.closeRowMenu(); return; }
+          const r = ev.currentTarget.getBoundingClientRect(), w = 184, h = this.isOwner() ? 96 : 52;
+          const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
+          const below = r.bottom + 6 + h <= window.innerHeight - 8;
+          this.rowMenu = { id: p.id, x: Math.round(x), y: Math.round(below ? r.bottom + 6 : Math.max(8, r.top - h - 6)) };
+        },
+        closeRowMenu() { this.rowMenu = { id: null, x: 0, y: 0 }; },
+        rowMenuProduct() { return this.data.products.find((p) => p.id === this.rowMenu.id) || null; },
+        rowMenuBatchCount() { const p = this.rowMenuProduct(); return p ? this.productBatches(p.id).filter((b) => b.remaining > 0).length : 0; },
+        rowMenuBatches() { const p = this.rowMenuProduct(); this.closeRowMenu(); if (p) this.openBatches(p); },
+        rowMenuEdit() { const p = this.rowMenuProduct(); this.closeRowMenu(); if (p) this.openProduct(p); },
         batchProduct() { return this.data.products.find(p=>p.id===this.batchProductId)||{}; },
         openBatchAdd() { this.errors={}; this.formError=''; this.batchForm={productId:this.batchProductId,qty:0,unitCost:0,batchNo:'',date:Store.localDate(),expiry:'',note:''}; this.modal='batchAdd'; },
         saveBatchForm() { this.guard(()=>{ Store.addBatch(this.batchForm); this.errors={}; this.formError=''; this.refresh(); this.modal='batches'; this.toast('ok_batch_saved'); }); },
         batchSoldQty(b) { return Math.round((b.qty-b.remaining)*1000)/1000; },
-        purchaseTotal() { return Number(this.purchaseForm.qty||0)*Number(this.purchaseForm.unitCost||0); },
-        savePurchaseForm() { this.guard(()=>{ Store.createPurchase(this.purchaseForm); this.closeModal(); this.refresh(); this.toast('ok_purchase_saved'); }); },
         openSupplierPayment(s) { this.supplierPaymentForm={supplierId:s.id,amount:0,date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',reference:'',note:''}; this.modal='supplierPayment'; },
         openSupplierRefund(s) { this.errors={}; this.formError=''; this.supplierRefundForm={supplierId:s.id,amount:this.supplierReceivable(s),date:Store.localDate(),method:'cash',chequeNo:'',chequeDate:'',reference:'',note:''}; this.modal='supplierRefund'; },
         saveSupplierRefundForm() { this.guard(()=>{ Store.refundSupplier(this.supplierRefundForm); this.closeModal(); this.refresh(); this.toast('ok_refund_saved'); }); },
@@ -900,7 +1085,7 @@
         badgeClass(status) {
           return {
             active: 'badge-green', delivered: 'badge-green', ok: 'badge-green',
-            suspended: 'badge-red', cancelled: 'badge-red', low: 'badge-red', inactive: 'badge-slate',
+            suspended: 'badge-red', cancelled: 'badge-red', low: 'badge-amber', out: 'badge-red', inactive: 'badge-slate',
             pending: 'badge-amber', out_for_delivery: 'badge-violet'
           }[status] || 'badge-slate';
         },
@@ -1343,11 +1528,23 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           const collected = this.taka(this.sum(payments.filter((p) => p.date === today), 'amount'));
           const due = this.taka(this.sum(customers, 'due'));
           const count = (status) => this.n(orders.filter((o) => o.status === status).length);
-          const low = this.n(products.filter((p) => p.stock <= p.reorderLevel).length);
-          const card = (key, value, tone) => ({ key, value, tone, icon: STAT_ICON[key] });
+          const out = this.n(products.filter((p) => this.stockState(p) === 'out').length);
+          const low = this.n(products.filter((p) => this.stockState(p) === 'low').length);
+          const dt = new Date(); dt.setDate(dt.getDate() - 1);
+          const yday = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+          const ySales = this.sum(orders.filter((o) => o.date === yday && o.status !== 'cancelled'), 'total');
+          const yColl = this.sum(payments.filter((p) => p.date === yday), 'amount');
+          const todaySales = this.sum(todays, 'total'), todayColl = this.sum(payments.filter((p) => p.date === today), 'amount');
+          /* change vs. yesterday, shown under the value; empty when yesterday had nothing to compare with */
+          const vs = (cur, prev) => {
+            if (!prev) return null;
+            const pc = Math.round(((cur - prev) / prev) * 100);
+            return { text: (pc >= 0 ? '▲ ' : '▼ ') + this.d(Math.abs(pc)) + '% ' + this.t('vs_yday'), cls: pc >= 0 ? 'up' : 'down' };
+          };
+          const card = (key, value, tone, delta) => ({ key, value, tone, icon: STAT_ICON[key], delta: delta || null });
           return {
-            owner: [card('today_sales', sales, 'teal'), card('today_collection', collected, 'sky'), card('total_due', due, 'rose'), card('low_stock', low, 'amber')],
-            operator: [card('pending_orders', count('pending'), 'amber'), card('in_transit', count('out_for_delivery'), 'teal'), card('low_stock', low, 'rose')],
+            owner: [card('today_sales', sales, 'teal', vs(todaySales, ySales)), card('today_collection', collected, 'sky', vs(todayColl, yColl)), card('total_due', due, 'rose'), card('pending_orders', count('pending'), 'amber', { text: this.n(orders.filter((o) => o.status === 'out_for_delivery').length) + ' ' + this.t('in_transit'), cls: '' })],
+            operator: [card('pending_orders', count('pending'), 'amber'), card('in_transit', count('out_for_delivery'), 'teal')],
             salesman: [card('today_orders', this.n(todays.filter(o=>o.salesmanId===this.user.id).length), 'amber'), card('my_sales_today', this.taka(this.sum(todays.filter(o=>o.salesmanId===this.user.id),'total')), 'teal'), card('accepted_orders', this.n(todays.filter(o=>o.status==='delivered'||o.status==='out_for_delivery').length), 'sky'), card('returned_orders', this.n(todays.filter(o=>o.status==='cancelled').length), 'rose'), card('my_shops', this.n(customers.length), 'amber')],
             delivery: [card('to_deliver', count('out_for_delivery'), 'amber'), card('delivered_today', this.n(orders.filter((o) => o.status === 'delivered' && o.date === today).length), 'teal'), card('today_collection', collected, 'sky'), card('value_in_hand', this.taka(this.sum(orders.filter((o) => o.status === 'out_for_delivery'), 'total')), 'rose')]
           }[this.user.role];
@@ -1382,6 +1579,9 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         /* ------------------------------------------- filters, pickers, charts */
         inRange(iso) { return (!this.dateFrom || iso >= this.dateFrom) && (!this.dateTo || iso <= this.dateTo); },
         shopNames(id) { const c = this.byId('customers', id); return c ? [c.shopEn, c.shopBn, c.contact].join(' ') : ''; },
+        /** Filters hidden behind the mobile Filters button (status is already shown by the tiles). */
+        filterCount() { return (this.dateFrom || this.dateTo) ? 1 : 0; },
+        mapUrl(id) { const c = this.byId('customers', id); if (!c) return '#'; const q = [c.shopEn, c.area || c.areaBn].filter(Boolean).join(', '); return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); },
         hasFilters() {
           return !!(this.query || this.dateFrom || this.dateTo || this.statusFilter !== 'all' || this.areaFilter !== 'all' || this.salesmanFilter !== 'all' || this.dueFilter !== 'all' || this.methodFilter !== 'all' || this.stockFilter !== 'all' || this.stkFilter !== 'all');
         },
@@ -1416,12 +1616,68 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         dpMonth(obj, key, onSet) {
           return { mode: 'month', value: obj[key], lang: this.lang, placeholder: this.t('select_month'), today: this.t('this_month'), clear: '', set: (v) => { if (!v) return; obj[key] = v; if (onSet) onSet(v); } };
         },
+        /** Move the Accounts month by delta months (YYYY-MM). */
+        shiftAccountMonth(delta) { const [y, m] = String(this.accountMonth).split('-').map(Number); const d = new Date(y, m - 1 + delta, 1); this.setAccountMonth(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); },
+        /** The four steps of the monthly Accounts page, with their state: done / now / lock. */
+        maSteps() {
+          const st = this.acStatus || {}, closed = !!(this.accountData && this.accountData.closed);
+          const open = !!st.openingSet, proc = !!st.processed, rev = proc && (this.accountReviewed || closed);
+          const state = [open ? 'done' : 'now', !open ? 'lock' : proc ? 'done' : 'now', !proc ? 'lock' : rev ? 'done' : 'now', !proc ? 'lock' : closed ? 'done' : rev ? 'now' : 'lock'];
+          return ['ma_step_open', 'ma_step_process', 'ma_step_review', 'ma_step_close'].map((k, i) => ({ k, n: i + 1, state: state[i] }));
+        },
+        payTotal() { return this.pocketRows().reduce((s, r) => s + (Number(r.balance) || 0), 0); },
+        payAccountFor(method) { return this.sortedAccounts().find((a) => a.id === method) || null; },
         setAccountMonth(v) {
           this.accountMonth = v;
           this.utilityCostForm = { name: '', nameBn: '', month: v, date: v + '-01', amount: 0, method: 'cash', note: '', kind: 'oneoff' };
           this.loadAccountMonth();
           this.loadAcReport();
         },
+        /* ---- light / dark theme (saved per browser; the page itself is themed by css/theme-dash.css) ---- */
+        setTheme(mode) {
+          this.theme = mode === 'dark' ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', this.theme);
+          try { localStorage.setItem('dealerApp.theme', this.theme); } catch (e) { /* private mode: the choice just is not remembered */ }
+          const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', this.theme === 'dark' ? '#0a1217' : '#e9eff3');
+        },
+        toggleTheme() { this.setTheme(this.theme === 'dark' ? 'light' : 'dark'); },
+        /** Page a dashboard stat card opens, only when the signed-in role has that page. */
+        dxTarget(key) {
+          const map = { today_sales: 'orders', pending_orders: 'orders', today_orders: 'orders', my_sales_today: 'orders', in_transit: 'orders', to_deliver: 'deliveries', delivered_today: 'deliveries', today_collection: 'payments', total_due: 'customers', out_of_stock: 'stock', low_stock: 'stock' };
+          const id = map[key]; return id && this.navItems().some((i) => i.id === id) ? id : '';
+        },
+        /** Go to a page and set its filter in the same step (route() clears filters, so they are applied after it). */
+        goWith(page, filters) { this.pendingNav = filters || null; this.go(page); },
+        /** "Needs attention" strip for the owner and operator. Only items that have something to do are returned. */
+        attentionItems() {
+          if (!this.user || !['owner', 'operator'].includes(this.user.role)) return [];
+          const isOwner = this.user.role === 'owner', has = (id) => this.navItems().some((i) => i.id === id), rows = [];
+          if (isOwner && has('dues')) {
+            let aged = []; try { aged = Store.agingReport('customer', Store.localDate()); } catch (e) { aged = []; }
+            const late = aged.map((r) => (r.b[1] || 0) + (r.b[2] || 0) + (r.b[3] || 0)).filter((v) => v > 0);
+            if (late.length) rows.push({ key: 'overdue', tone: 'rose', icon: 'alert', value: this.taka(late.reduce((s, v) => s + v, 0)), label: this.t('att_overdue'), sub: late.length === 1 ? this.t('att_overdue_sub1') : this.t('att_overdue_sub', { n: this.n(late.length) }), page: 'dues' });
+          }
+          const po = this.openPOCount();
+          if (po && has('purchases')) rows.push({ key: 'po', tone: 'amber', icon: 'cart', value: this.n(po), label: this.t('att_po'), sub: this.t('att_po_sub'), page: 'purchases', nav: { purTab: 'po' } });
+          const out = this.outOfStockProducts().length;
+          if (out && has('stock')) rows.push({ key: 'out', tone: 'rose', icon: 'box', value: this.n(out), label: this.t('out_of_stock'), sub: this.t('att_out_sub'), page: 'stock', nav: { stkFilter: 'out' } });
+          const low = this.lowStockProducts().length;
+          if (low && has('stock')) rows.push({ key: 'low', tone: 'amber', icon: 'box', value: this.n(low), label: this.t('low_stock'), sub: this.t('att_low_sub'), page: 'stock', nav: { stkFilter: 'low' } });
+          if (isOwner && has('suppliers')) {
+            let owed = []; try { owed = this.data.suppliers.map((s) => this.supplierPayable(s)).filter((v) => v > 0); } catch (e) { owed = []; }
+            if (owed.length) rows.push({ key: 'payable', tone: 'sky', icon: 'wallet', value: this.taka(owed.reduce((s, v) => s + v, 0)), label: this.t('att_payable'), sub: owed.length === 1 ? this.t('att_payable_sub1') : this.t('att_payable_sub', { n: this.n(owed.length) }), page: 'suppliers' });
+          }
+          return rows;
+        },
+        /** First-run empty state for the dashboard: the one thing a new dealer should do next. */
+        nextStep() {
+          const d = this.data, owner = this.user && this.user.role === 'owner';
+          if (!d.products.length) return owner ? { t: 'es_prod_t', s: 'es_prod_s', b: 'es_prod_b', fn: () => { this.openProduct(); } } : { t: 'es_prod_t', s: 'es_prod_ask' };
+          if (!d.customers.length && this.canAddShop()) return { t: 'es_shops_t', s: 'es_shops_s', b: 'es_shops_b', fn: () => { this.openShop(); } };
+          return { t: 'es_orders_t', s: 'es_orders_s', b: 'es_orders_b', fn: () => { this.openOrder(); } };
+        },
+        /** Add/create action for an empty list. Opens the dialog directly on the page the person is already on. */
+        emptyAdd(kind) { ({ shop: () => this.openShop(), product: () => this.openProduct(), supplier: () => this.openSupplier(), order: () => this.openOrder(), po: () => this.openPO(), purchase: () => this.openPurchase() })[kind](); },
         /* ---- double-entry journal (owner) ---- */
         loadJournal() { this.guard(() => { this.jr = Store.journalOverview(); this.loadJrTab(); }); },
         loadJrTab() {
@@ -1449,7 +1705,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         s2JrKind() { return this.s2Field(this.jrFilter, 'kind', [{ id: '*', text: this.t('jr_all_kinds') }].concat((this.jrKinds || []).map((k) => ({ id: k, text: this.t('jk_' + k) }))), { label: this.t('jr_f_kind'), onSet: () => this.jrFilterChanged() }); },
         /** Generic Select2 config for any form field: x-select2="s2Field(form,'method',items,{label,placeholder,search,onSet})". */
         s2Field(obj, key, items, o = {}) {
-          return { value: obj[key], set: (v) => { obj[key] = v; if (o.onSet) o.onSet(v); }, items, label: o.label || '', placeholder: o.placeholder || '', search: o.search };
+          return { value: obj[key], set: (v) => { obj[key] = v; if (o.onSet) o.onSet(v); }, items, label: o.label || '', placeholder: o.placeholder || '', search: o.search, tags: !!o.tags, addLabel: o.addLabel || '' };
         },
         /** Payment-method Select2 for any form: x-select2="s2Pay(form)" or s2Pay(form,'paymentMethod'). */
         s2Pay(obj, key = 'method') { return this.s2Field(obj, key, this.pmItems(), { label: this.t('method'), placeholder: this.t('method') }); },
@@ -1463,14 +1719,10 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         /** Click on a dialog backdrop closes it, unless a Select2 list / calendar is open (that click only closes the list). */
         backdropClose() { if (document.querySelector('.select2-container--open, .flatpickr-calendar.open')) return; this.closeModal(); },
         pmItems(list) { return this.accountKeys(list || Store.PAYMENT_METHODS).map((m) => ({ id: m, text: this.pmLabel(m) })); },
-        purchaseDateConfig() { return this.singleDateConfig(this.purchaseForm.date,(v)=>{this.purchaseForm.date=v;}); },
-        purchaseChequeDateConfig() { return this.singleDateConfig(this.purchaseForm.chequeDate,(v)=>{this.purchaseForm.chequeDate=v;}); },
         supplierChequeDateConfig() { return this.singleDateConfig(this.supplierPaymentForm.chequeDate,(v)=>{this.supplierPaymentForm.chequeDate=v;}); },
         supplierRefundDateConfig() { return this.singleDateConfig(this.supplierRefundForm.date,(v)=>{this.supplierRefundForm.date=v;}); },
         supplierRefundChequeDateConfig() { return this.singleDateConfig(this.supplierRefundForm.chequeDate,(v)=>{this.supplierRefundForm.chequeDate=v;}); },
         supplierPaymentDateConfig() { return this.singleDateConfig(this.supplierPaymentForm.date,(v)=>{this.supplierPaymentForm.date=v;}); },
-        s2PurchaseSupplier() { return {value:this.purchaseForm.supplierId,set:v=>{this.purchaseForm.supplierId=v;},label:this.t('name'),placeholder:this.t('select_supplier'),search:true,items:this.data.suppliers.map(s=>({id:s.id,text:this.supplierName(s)}))}; },
-        s2PurchaseProduct() { return {value:this.purchaseForm.productId,set:v=>{this.purchaseForm.productId=v;},label:this.t('product'),placeholder:this.t('select_product'),search:true,items:this.data.products.map(p=>({id:p.id,text:this.loc(p,'nameEn','nameBn')+' · '+p.sku}))}; },
         s2PaymentMethod(form) { return {value:form.method,set:v=>{form.method=v;},label:this.t('method'),placeholder:this.t('method'),items:this.pmItems()}; },
         s2ImportKind() { return {value:this.importKind,set:v=>{this.importKind=v;this.clearImport();},label:this.t('import_title_bulk'),placeholder:this.t('all'),items:[{id:'products',text:this.t('import_products')},{id:'customers',text:this.t('import_customers')},{id:'suppliers',text:this.t('import_suppliers')}]}; },
         clearImport() { this.importRows=[];this.importPreview=[];this.importErrors=[];this.importValidCount=0; },
@@ -1500,7 +1752,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         s2Stock() {
           return {
             value: this.stockFilter, set: (v) => { this.stockFilter = v || 'all'; }, label: this.t('stock'),
-            items: [{ id: 'all', text: this.t('all_stock') }, { id: 'low', text: this.t('st_low') }, { id: 'ok', text: this.t('st_ok') }]
+            items: [{ id: 'all', text: this.t('all_stock') }, { id: 'out', text: this.t('st_out') }, { id: 'low', text: this.t('st_low') }, { id: 'ok', text: this.t('st_ok') }]
           };
         },
         s2CompanyStatus() {
@@ -1582,7 +1834,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         productRows() {
           const q = this.query.trim().toLowerCase();
           return this.data.products.filter((p) =>
-            (this.stockFilter === 'all' || (this.stockFilter === 'low') === (p.stock <= p.reorderLevel)) &&
+            (this.stockFilter === 'all' || this.stockState(p) === this.stockFilter) &&
             (!q || [p.nameEn, p.nameBn, p.sku].join(' ').toLowerCase().includes(q)));
         },
         paymentRows() {
@@ -1641,9 +1893,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           // Runs in the capture phase. While a Select2 list or calendar is open, Escape belongs to it
           // (it closes itself); otherwise Escape closes the dialog.
           if (document.querySelector('.select2-container--open, .flatpickr-calendar.open')) return;
-          this.closeModal(); this.switcherOpen = false; this.menuOpen = false;
+          this.closeModal(); this.switcherOpen = false; this.menuOpen = false; this.closeRowMenu();
         },
-        lowStock() { return this.data.products.filter((p) => p.stock <= p.reorderLevel); },
         sortedPayments() { return this.data.payments.slice().sort((a, b) => b.date.localeCompare(a.date)); },
         permissions() { return this.user ? Store.PERMISSIONS[this.user.role] : []; },
         permKey(p) { return 'perm_' + p.replace('.', '_'); },

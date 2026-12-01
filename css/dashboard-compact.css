@@ -1,0 +1,41 @@
+/* Dashboard option A: compact command bar. Loaded last so it overrides theme-dash.css and ux-fixes.css. Plain CSS, no Tailwind rebuild. */
+.dx { gap: 12px; }
+.dx-top { align-items: center; gap: 10px 16px; margin-top: 0; }
+.dx-title { font-size: clamp(18px, 2vw, 22px); font-weight: 700; letter-spacing: -.01em; }
+.dx-sub { margin-top: 2px; font-size: 12.5px; }
+.dx-sep { margin: 0 6px; opacity: .6; }
+.dx-btn { height: 38px; padding: 0 14px; font-size: 13px; }
+.dx-actions { gap: 8px; }
+
+.dx-kpis { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.dx-kpi { min-height: 0; padding: 12px 14px; border-radius: 16px; gap: 2px; }
+.dx-kpi-l { display: flex; align-items: center; gap: 8px; max-width: 100%; font-size: 12.5px; font-weight: 600; }
+.dx-kpi-ic { flex: none; }
+.dx-kpi-v { margin: 2px 0 0; font-size: clamp(20px, 2vw, 26px); font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.dx-kpi-d { margin: 0; min-height: 16px; font-size: 11.5px; font-weight: 700; color: var(--dx-mute); }
+.dx-kpi-d.up { color: #1c7d52; }
+.dx-kpi-d.down { color: #c4443f; }
+.dx-kpi.hl .dx-kpi-d, .dx-kpi.hl .dx-kpi-d.up, .dx-kpi.hl .dx-kpi-d.down { color: rgba(255, 255, 255, .88); }
+html[data-theme="dark"] .dx-kpi-d.up { color: #59d49a; }
+html[data-theme="dark"] .dx-kpi-d.down { color: #ff7f78; }
+.dx-kpi.is-link:hover { transform: none; }
+
+.dx-att, .dx-card { border-radius: 16px; }
+.dx-att { padding: 12px 14px 14px; }
+.dx-att-h { margin-bottom: 8px; }
+.dx-att-item { padding: 9px 12px; border-radius: 12px; }
+.dx-card { padding: 14px 16px; }
+.dx-att-grid { gap: 8px; }
+.dx-grid { gap: 12px; }
+.dx-stack { gap: 12px; }
+.dx-chart { height: 150px; }
+
+@media (max-width: 560px) {
+  .dx-top { flex-direction: row; align-items: center; }
+  .dx-title { font-size: 18px; }
+  .dx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .dx-kpi { padding: 10px 12px; border-radius: 14px; }
+  .dx-kpi-v { font-size: 19px; }
+  .dx-kpi-l { font-size: 11.5px; }
+  .dx-card, .dx-att { border-radius: 14px; }
+}

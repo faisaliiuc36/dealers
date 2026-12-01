@@ -1,0 +1,172 @@
+/* UX fixes (part 20). Plain CSS, no Tailwind rebuild needed.
+   1. phone dashboard no longer runs past the screen edge
+   2. out-of-stock / low-stock colours and dashboard stock card
+   3. opening-stock sheet on the Stock page
+   4. grouped sidebar and phone "More" sheet                                              */
+
+/* ---------- 1. Phone dashboard: grid columns must be allowed to shrink ----------
+   .dx and .dx-stack are grids with no column template, so the single implicit column was sized by the
+   widest un-wrappable text (the truncated product names in the stock list) and pushed every card past the edge. */
+.dx, .dx-stack { grid-template-columns: minmax(0, 1fr); }
+.dx > *, .dx-stack > *, .dx-grid > *, .dx-kpis > * { min-width: 0; }
+.dx-card, .dx-kpi { max-width: 100%; }
+.dx-card-h > *, .dx-top > * { min-width: 0; }
+.dx-low li > div { flex: 1 1 auto; min-width: 0; }
+.dx-total, .dx-kpi-v { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .dx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dx-kpis > .dx-kpi:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+  .dx-chart { gap: clamp(4px, 1.6vw, 10px); }
+}
+
+/* ---------- 2. Out of stock vs low stock ---------- */
+.dx-stockgrp + .dx-stockgrp { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--dx-line); }
+.dx-stockgrp .dx-card-h { margin-bottom: 6px; }
+.dx-pill.is-out { background: rgba(225, 29, 72, .1); color: #be123c; }
+.dx-pill.is-low { background: rgba(217, 119, 6, .12); color: #b45309; }
+html[data-theme="dark"] .dx-pill.is-out { background: rgba(240, 110, 110, .16); color: #f5a0a0; }
+html[data-theme="dark"] .dx-pill.is-low { background: rgba(245, 180, 60, .16); color: #f0c36f; }
+.dx-more { margin-top: 6px; padding: 6px 0; font-size: 12.5px; font-weight: 600; color: var(--dx-a); }
+.dx-more:hover { text-decoration: underline; }
+
+/* ---------- 3. Opening stock ---------- */
+.sk-open { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin: 0 1.25rem 1rem; padding: .7rem .9rem; border-radius: .9rem; border: 1px solid #f3dca4; background: #fff8e6; color: #8a5a06; font-size: 13px; }
+.sk-open p { margin: 0; min-width: 0; }
+html[data-theme="dark"] .sk-open { border-color: rgba(245, 180, 60, .28); background: rgba(245, 180, 60, .1); color: #f0c36f; }
+
+.os-sheet.sheet { max-width: 640px; display: flex; flex-direction: column; overflow: hidden; max-height: min(92vh, 780px); max-height: min(92dvh, 780px); padding-bottom: 0; }
+.os-top { display: grid; grid-template-columns: minmax(0, 1fr) 8.6rem; gap: .6rem; align-items: end; margin-bottom: .6rem; }
+.os-top > * { min-width: 0; }
+.os-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -20px; padding: 0 20px; border-top: 1px solid var(--dx-line, #e8ecf0); }
+.os-head, .os-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 7rem; gap: .5rem .6rem; align-items: center; }
+.os-head { position: sticky; top: 0; z-index: 1; padding: .45rem 0; background: #fff; border-bottom: 1px solid var(--dx-line, #e8ecf0); font-size: 10.5px; font-weight: 700; line-height: 1.2; letter-spacing: .02em; color: var(--dx-mute, #6b7785); }
+.os-head span:nth-child(n+2) { text-align: right; padding-right: .75rem; }
+html[data-theme="dark"] .os-head { background: var(--dx-surface); }
+.os-row { padding: .5rem 0; border-bottom: 1px solid var(--dx-line, #eef1f4); }
+.os-head > *, .os-row > * { min-width: 0; }
+.os-row.has-err { background: rgba(225, 29, 72, .05); }
+.os-name strong { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--dx-ink, #18212b); overflow-wrap: anywhere; }
+.os-name span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--dx-mute, #6b7785); }
+.os-row .hr-input { width: 100%; min-height: 40px; padding-left: .5rem; padding-right: .75rem; }
+.os-row .hr-input.is-bad { border-color: #e11d48; }
+.os-foot { flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 -20px; padding: 12px 20px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--dx-line, #e8ecf0); background: inherit; }
+.os-foot .btn { min-height: 44px; }
+.os-foot > .btn-ghost, .os-foot > .btn-primary { flex: 1 1 0; }
+.os-total { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--dx-ink-2, #44505c); }
+.os-total b { font-weight: 800; color: var(--dx-ink, #18212b); }
+@media (min-width: 640px) {
+  .os-foot > .btn-ghost, .os-foot > .btn-primary { flex: 0 0 auto; }
+  .os-total { flex: 1 1 0; }
+}
+@media (max-width: 520px) {
+  .os-head, .os-row { grid-template-columns: minmax(0, 1fr) 4.6rem 5.4rem; gap: .4rem; }
+  .os-head span:nth-child(n+2) { padding-right: .5rem; }
+  .os-row .hr-input { min-height: 38px; padding-left: .35rem; padding-right: .5rem; font-size: 14px; }
+}
+
+/* Stock page filters: search box and checkbox were pushed past the card edge on phones */
+.sk-filters > * { min-width: 0; }
+@media (max-width: 720px) {
+  .sk-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sk-check { white-space: normal; line-height: 1.25; }
+}
+
+/* ---------- 4. Grouped menu ---------- */
+.nav-groups { display: flex; flex-direction: column; }
+.nav-group { display: flex; flex-direction: column; gap: 1px; }
+.nav-group + .nav-group { margin-top: 12px; }
+.nav-group-h { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 4px 14px; border-radius: 8px; text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--dx-mute, #8391ae); cursor: pointer; transition: color .15s; }
+.nav-group-h:hover { color: var(--dx-ink, #fff); }
+.nav-group-h:focus-visible { outline: 2px solid var(--dx-a, #1fae9f); outline-offset: -2px; }
+.nav-group-h .ic { width: 14px; height: 14px; transition: transform .15s; }
+.nav-group-h[aria-expanded="false"] .ic { transform: rotate(-90deg); }
+.nav-group-items { display: flex; flex-direction: column; gap: 1px; }
+.nav-group .nav-item { padding-top: .45rem; padding-bottom: .45rem; font-size: 13.5px; }
+
+/* five dashboard cards (with the new Out of stock card) fit one row on desktop */
+@media (min-width: 561px) { .dx-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
+
+/* compact phone "More" sheet */
+
+/* desktop dashboard shape: chart on the left fills the height of the right column (status + stock alerts) */
+.dx-grid.two { align-items: stretch; }
+.dx-grid.two > .dx-card:first-child { display: flex; flex-direction: column; }
+.dx-grid.two > .dx-card:first-child .dx-chart { flex: 1 1 auto; height: auto; min-height: 236px; }
+.dx-kpi { min-height: 128px; padding: 16px 20px 14px; }
+.dx-kpi-v { margin-top: 8px; }
+.dx-low li { padding: 7px 0; }
+.dx-stack .dx-card { padding: 18px 20px; }
+
+/* ---------- 5. Whole KPI card is the link (no "View details" text) ---------- */
+.dx-kpi.is-link { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dx-kpi.is-link:hover .dx-go { transform: rotate(45deg); background: var(--dx-surface-2); }
+.dx-kpi.hl.is-link:hover .dx-go { background: #fff; }
+.dx-kpi.is-link:active { transform: scale(.985); }
+.dx-kpi.is-link:focus-visible { outline: 2px solid var(--dx-a); outline-offset: 2px; }
+.dx-go { pointer-events: none; }
+
+/* ---------- 6. Needs attention strip ---------- */
+.dx-att { padding: 16px 18px 18px; border-radius: 22px; border: 1px solid var(--dx-line); background: var(--dx-surface); box-shadow: var(--dx-shadow); }
+.dx-att-h { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.dx-att-h h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--dx-ink); }
+.dx-att-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.dx-att-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 12px 14px; text-align: left; border-radius: 16px; border: 1px solid var(--dx-line); background: var(--dx-surface-2); color: var(--dx-ink); cursor: pointer; transition: transform .15s ease, border-color .15s ease; }
+.dx-att-item:hover { transform: translateY(-1px); border-color: var(--dx-line-strong); }
+.dx-att-item:active { transform: scale(.98); }
+.dx-att-item:focus-visible { outline: 2px solid var(--dx-a); outline-offset: 2px; }
+.dx-att-ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; }
+.dx-att-ic .ic { width: 18px; height: 18px; }
+.tone-rose .dx-att-ic { background: rgba(225, 29, 72, .1); color: #be123c; }
+.tone-amber .dx-att-ic { background: rgba(217, 119, 6, .12); color: #b45309; }
+.tone-sky .dx-att-ic { background: rgba(47, 143, 165, .14); color: #1f6f84; }
+html[data-theme="dark"] .tone-rose .dx-att-ic { background: rgba(240, 110, 110, .16); color: #f5a0a0; }
+html[data-theme="dark"] .tone-amber .dx-att-ic { background: rgba(245, 180, 60, .16); color: #f0c36f; }
+html[data-theme="dark"] .tone-sky .dx-att-ic { background: rgba(74, 166, 189, .18); color: #8fd0e0; }
+.dx-att-tx { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.dx-att-tx b { font-size: 18px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dx-att-tx span { font-size: 13px; font-weight: 600; color: var(--dx-ink-2); }
+.dx-att-tx small { font-size: 11.5px; color: var(--dx-mute); }
+.dx-att-go { flex: none; width: 16px; height: 16px; color: var(--dx-mute); }
+
+/* ---------- 7. Empty states: say what to do next, with a button ---------- */
+.es { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 28px 20px; text-align: center; }
+.es-ic { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 4px; border-radius: 50%; background: var(--dx-surface-2); color: var(--dx-a); }
+.es-ic .ic { width: 24px; height: 24px; }
+.es-t { margin: 0; font-size: 15px; font-weight: 700; color: var(--dx-ink); }
+.es-s { margin: 0; max-width: 36ch; font-size: 13px; line-height: 1.5; color: var(--dx-mute); }
+.es > .btn-primary, .es > .btn-soft { margin-top: 10px; }
+.es-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+.dx-card .es { min-height: 220px; }
+
+/* ---------------------------------------------------------------- phase 29: polish */
+
+/* 8. One title per page (the top bar no longer repeats it) and a tighter start under the top bar */
+@media (min-width: 768px) { .app-main { padding-top: 20px; } }
+/* <main> holds one empty <template> per page, and space-y puts its 24px margin on the first real element after them.
+   The first rendered child starts flush with the padding instead. */
+.app-main > :nth-child(1 of :not(template)) { margin-top: 0 !important; }
+
+/* 9. Products table: cost and margin are separate columns, row actions sit behind a ⋯ button */
+@media (min-width: 768px) { .rtable .pr-act { width: 1%; white-space: nowrap; text-align: right; } }
+.rtable .pr-more { margin-left: auto; }
+.rtable .pr-more[aria-expanded="true"] { background-color: var(--dx-surface-2); }
+@media (max-width: 767px) { .rtable td.pr-act { justify-content: flex-end; } }
+.rm-wrap { position: fixed; inset: 0; z-index: 1100; }
+.rm-back { position: absolute; inset: 0; }
+.rm-menu { position: fixed; width: 184px; padding: 6px; border: 1px solid var(--dx-line-strong); border-radius: 14px; background: var(--dx-surface); box-shadow: 0 16px 40px -12px rgba(16, 24, 40, .35); }
+.rm-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px; border-radius: 10px; font-size: 14px; font-weight: 600; text-align: left; color: var(--dx-ink); }
+.rm-item:hover, .rm-item:focus-visible { background: var(--dx-surface-2); outline: none; }
+.rm-item .ic { width: 18px; height: 18px; color: var(--dx-mute); }
+.rm-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--dx-surface-2); font-size: 12px; font-weight: 700; text-align: center; color: var(--dx-ink-2); }
+html[data-theme="dark"] .rm-menu { box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .8); }
+.rtable .pr-more { color: var(--dx-ink-2); }
+.rtable .pr-more .ic { stroke-width: 3.2; }
+html[data-theme="dark"] .rtable .pr-more { color: #c0cfd9; }
+
+/* 11. Dark mode: Stock filter bar and rows kept their light fill / borders; active filter chip was 4.1:1 */
+html[data-theme="dark"] .sk-filters { background: var(--dx-surface-2); border-color: var(--dx-line); }
+html[data-theme="dark"] .sk-prod { border-color: var(--dx-line); }
+html[data-theme="dark"] .sk-batches { border-top-color: var(--dx-line); }
+html[data-theme="dark"] .sk-b + .sk-b { border-top-color: var(--dx-line); }
+html[data-theme="dark"] .border-brand-600.bg-brand-600 { background-color: #0f766e; border-color: #0f766e; }
+html[data-theme="dark"] .border-line { border-color: var(--dx-line); }

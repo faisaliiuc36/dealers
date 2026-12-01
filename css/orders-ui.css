@@ -57,3 +57,33 @@
 
 .ox-card.ox-focus{border-color:#168b80!important;box-shadow:0 0 0 4px rgba(22,139,128,.28),0 10px 24px -12px rgba(22,139,128,.6);animation:ox-pulse 1.2s ease-in-out 3}
 @keyframes ox-pulse{50%{box-shadow:0 0 0 8px rgba(22,139,128,.12),0 10px 24px -12px rgba(22,139,128,.6)}}
+
+/* Collapsible filters (mobile) */
+.ox-fs{display:flex;gap:.5rem;align-items:center}.ox-fs>.relative{flex:1;min-width:0}
+.ox-fbtn{display:none;align-items:center;gap:.4rem;min-height:44px;padding:0 .9rem;border-radius:12px;background:#fff;border:1.5px solid #dbe2ec;font-weight:700;font-size:.85rem;color:#334155;cursor:pointer;white-space:nowrap}
+.ox-fbtn .ic{width:18px;height:18px}.ox-fbtn.on{background:#d9f3ee;border-color:#168b80;color:#0f6b63}
+.ox-fcount{display:inline-grid;place-items:center;min-width:1.2rem;height:1.2rem;padding:0 .3rem;border-radius:999px;background:#168b80;color:#fff;font-size:.7rem}
+@media (max-width:860px){
+  div.ox-fbar{padding:.7rem .8rem;gap:.6rem}
+  .ox-fbtn{display:inline-flex}
+  .ox-fbar:not(.ox-open) .ox-fx{display:none}
+  .ox-fbar .input{min-height:44px}
+}
+/* Delivery man order card: one primary action, call/map, everything else under More */
+.ox-dact{display:flex;flex-direction:column;gap:.5rem;min-width:0}
+.ox-rec{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:50px;padding:0 1rem;border:0;border-radius:14px;background:linear-gradient(180deg,#1aa79a,#0f7c72);color:#fff;font-weight:800;font-size:1rem;cursor:pointer;box-shadow:0 8px 18px -10px rgba(15,124,114,.8)}
+.ox-rec:active{transform:scale(.99)}.ox-rec .ic{width:20px;height:20px;stroke-width:2.4}
+.ox-dsec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
+.ox-sbtn{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:44px;padding:0 .5rem;border:0;border-radius:12px;background:#f1f5f9;color:#1f2937;font-weight:700;font-size:.85rem;cursor:pointer;text-decoration:none}
+.ox-sbtn .ic{width:18px;height:18px}.ox-sbtn.on{background:#d9f3ee;color:#0f6b63}
+.ox-dmore{display:flex;flex-direction:column;gap:.35rem;padding:.4rem;border-radius:12px;background:#f8fafc;border:1px solid #e8ecf2}
+.ox-dmore button{min-height:44px;text-align:left;padding:0 .8rem;border-radius:10px;background:#fff;border:1px solid #e8ecf2;font-weight:700;font-size:.88rem;color:#1f2937;cursor:pointer}
+@media (max-width:860px){.ox-dact{grid-area:act;border-top:1px solid #eef1f6;padding-top:.55rem}}
+@media print{.ox-dact,.ox-fbtn{display:none}}
+html[data-theme="dark"] .ox-fbtn{background-color:var(--dx-surface);border-color:rgba(255,255,255,.14);color:#cfd7ec}
+html[data-theme="dark"] .ox-fbtn.on{background-color:#1a322e;color:#a0e4de;border-color:#2c8f84}
+html[data-theme="dark"] .ox-sbtn{background-color:#1c2631;color:#cfd7ec}
+html[data-theme="dark"] .ox-sbtn.on{background-color:#1a322e;color:#a0e4de}
+html[data-theme="dark"] .ox-dmore{background-color:#141b24;border-color:rgba(255,255,255,.1)}
+html[data-theme="dark"] .ox-dmore button{background-color:var(--dx-surface);border-color:rgba(255,255,255,.1);color:#cfd7ec}
+html[data-theme="dark"] .ox-dact{border-top-color:rgba(255,255,255,.08)}

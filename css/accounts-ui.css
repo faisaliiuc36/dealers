@@ -1,0 +1,41 @@
+/* Payment accounts and monthly Accounts redesign. Plain CSS, no Tailwind rebuild. */
+.pa { display: grid; gap: 14px; }
+.pa-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.pa-head > div { flex: 1 1 320px; min-width: 0; }
+.pa-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 18px; border-radius: 16px; background: linear-gradient(135deg, #234a6b, #2c6f8a); color: #fff; }
+.pa-total-l { font-size: 12.5px; font-weight: 600; opacity: .85; }
+.pa-total-v { font-size: clamp(24px, 3vw, 30px); font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.pa-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.pa-card { display: grid; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--dx-line, #dde5ec); background: var(--dx-surface, #fff); }
+.pa-card-t { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; }
+.pa-card-n { font-size: 11.5px; color: var(--dx-mute, #5b6b79); overflow-wrap: anywhere; }
+.pa-card-v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pa-card-v.neg { color: #c4443f; }
+html[data-theme="dark"] .pa-card-v.neg { color: #ff7f78; }
+.pa-dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; }
+.pa-dot.c0 { background: #1f8f86; } .pa-dot.c1 { background: #2c5d86; } .pa-dot.c2 { background: #c2185b; } .pa-dot.c3 { background: #7b3fa0; } .pa-dot.c4 { background: #a86a00; }
+.pa-edit { padding: 3px 9px; border: 1px solid var(--dx-line, #dde5ec); border-radius: 8px; background: var(--dx-surface-2, #f1f5f8); font: inherit; font-size: 11.5px; font-weight: 700; color: inherit; cursor: pointer; }
+.pa-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pa-manage { border: 1px solid var(--dx-line, #dde5ec); border-radius: 14px; background: var(--dx-surface, #fff); overflow: hidden; }
+.pa-manage > summary { padding: 11px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pa-manage > section { border: 0; border-top: 1px solid var(--dx-line, #dde5ec); border-radius: 0; box-shadow: none; }
+.pa-act-h { margin-top: 4px; }
+.pa-tabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--dx-line, #dde5ec); }
+.pa-tabs button { display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 9px 12px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--dx-mute, #5b6b79); white-space: nowrap; cursor: pointer; }
+.pa-tabs button i { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--dx-surface-2, #f1f5f8); }
+.pa-tabs button[aria-selected="true"] { color: #17696a; border-bottom-color: #1f8f86; }
+html[data-theme="dark"] .pa-tabs button[aria-selected="true"] { color: #6fd8cc; border-bottom-color: #3fc0b3; }
+
+.ma-month { display: inline-flex; align-items: center; gap: 4px; }
+.ma-arrow { width: 36px; height: 36px; padding: 0; font-size: 18px; line-height: 1; }
+.ma-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.ma-steps li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--dx-line, #dde5ec); background: var(--dx-surface, #fff); font-size: 12.5px; font-weight: 700; color: var(--dx-mute, #5b6b79); }
+.ma-steps li.is-now { border-color: #1f8f86; color: var(--dx-ink, #1d2a36); }
+.ma-steps li.is-done { color: var(--dx-ink, #1d2a36); }
+.ma-no { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--dx-surface-2, #f1f5f8); font-size: 12px; font-weight: 800; color: var(--dx-mute, #5b6b79); }
+.is-now .ma-no { background: #17696a; color: #fff; }
+.is-done .ma-no { background: #e2f4ea; color: #1c7d52; }
+html[data-theme="dark"] .is-done .ma-no { background: #16301f; color: #59d49a; }
+.ma-lock { opacity: .6; }
+.ma-edit { margin-left: auto; }
+@media (max-width: 640px) { .ma-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pa-total { padding: 12px 14px; } }

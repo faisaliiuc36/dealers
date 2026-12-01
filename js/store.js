@@ -33,11 +33,11 @@
   }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
   const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
-  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'];
+  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'];
 
   const PERMISSIONS = {
     super_admin: ['platform.view', 'companies.manage', 'backup.manage', 'owners.manage'],
-    owner: ['accounts.manage', 'employee.manage', 'company.view', 'team.view', 'products.view', 'products.manage', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'imports.manage', 'stock.view', 'stock.manage'],
+    owner: ['accounts.manage', 'employee.manage', 'company.view', 'team.view', 'products.view', 'products.manage', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'dues.view', 'suppliers.manage', 'purchases.manage', 'purchases.receive', 'imports.manage', 'stock.view', 'stock.manage'],
     operator: ['products.view', 'customers.view', 'customers.manage', 'orders.view', 'payments.view', 'suppliers.manage', 'purchases.manage', 'imports.manage', 'stock.view', 'stock.manage'],
     salesman: ['products.view', 'customers.view_own', 'customers.create', 'orders.view_own', 'payments.view_own'],
     delivery: ['deliveries.view_own', 'payments.view_own']
@@ -168,13 +168,22 @@
     return row;
   }
 
+  /** A purchase's lines. New purchases carry items[]; older single-product purchases are read as one line. */
+  const purchaseLines = (p) => (Array.isArray(p.items) && p.items.length ? p.items
+    : (p.productId ? [{ productId: p.productId, qty: Number(p.qty) || 0, unitCost: Number(p.unitCost) || 0, batchId: p.batchId || '', batchNo: p.batchNo || '' }] : []));
+  /** Quantity and cost bought of one product, optionally only up to a date. */
+  function boughtOf(purchases, pid, upTo) {
+    let q = 0, c = 0;
+    purchases.forEach((x) => { if (upTo && x.date > upTo) return; purchaseLines(x).forEach((l) => { if (l.productId === pid) { q += Number(l.qty) || 0; c += (Number(l.qty) || 0) * (Number(l.unitCost) || 0); } }); });
+    return { q, c };
+  }
+
   /** Gives every product that has stock but no batch (older data, imports, restored backups) one opening batch. */
   function migrateBatches(d) {
     if (!Array.isArray(d.batches)) d.batches = [];
     d.products.forEach((p) => {
       if (d.batches.some((b) => b.companyId === p.companyId && b.productId === p.id)) return;
-      const buys = (d.purchases || []).filter((x) => x.companyId === p.companyId && x.productId === p.id);
-      const q = buys.reduce((n, x) => n + Number(x.qty || 0), 0), c = buys.reduce((n, x) => n + Number(x.total || 0), 0);
+      const { q, c } = boughtOf((d.purchases || []).filter((x) => x.companyId === p.companyId), p.id);
       const unitCost = q ? c / q : Number(p.costPrice) || 0;
       if (Number(p.stock) > 0) newBatch(d, { companyId: p.companyId, productId: p.id, batchNo: 'OPENING', date: '2000-01-01', source: 'opening', qty: Number(p.stock), unitCost, note: 'Created from stock that existed before batch tracking' });
     });
@@ -187,7 +196,7 @@
     const db = {
       schemaVersion: SCHEMA_VERSION,
       journal: [], journalMeta: [],
-      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [], accountReports: [], accountOpening: [], activity: []
+      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], purchaseOrders: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [], accountReports: [], accountOpening: [], activity: []
     };
 
     db.users.push({ id: 'u_super', companyId: null, role: 'super_admin', name: 'System Administrator', nameBn: 'সিস্টেম অ্যাডমিন', phone: '01700000000', password: DEMO_PASSWORD, active: true, createdAt: now });
@@ -283,6 +292,7 @@
       if (Array.isArray(parsed.companies) && Array.isArray(parsed.users) && parsed.schemaVersion <= SCHEMA_VERSION) {
         parsed.suppliers = Array.isArray(parsed.suppliers) ? parsed.suppliers : [];
         parsed.purchases = Array.isArray(parsed.purchases) ? parsed.purchases : [];
+        parsed.purchaseOrders = Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [];
         parsed.supplierPayments = Array.isArray(parsed.supplierPayments) ? parsed.supplierPayments : [];
         parsed.supplierRefunds = Array.isArray(parsed.supplierRefunds) ? parsed.supplierRefunds : [];
         parsed.paymentAccounts = Array.isArray(parsed.paymentAccounts) ? parsed.paymentAccounts : [];
@@ -500,7 +510,7 @@
   function reportRules(d, cid) {
     const num = (v) => Number(v) || 0, sum = (rows, f) => rows.reduce((n, x) => n + num(f(x)), 0), r2 = (v) => Math.round(num(v) * 100) / 100;
     const purchases = (d.purchases || []).filter((x) => x.companyId === cid), products = (d.products || []).filter((x) => x.companyId === cid);
-    const unitCost = (pid, upTo) => { const buys = purchases.filter((x) => x.productId === pid && x.date <= upTo), q = sum(buys, (x) => x.qty), c = sum(buys, (x) => x.total); const p = products.find((x) => x.id === pid); return q ? c / q : num(p && p.costPrice); };
+    const unitCost = (pid, upTo) => { const { q, c } = boughtOf(purchases, pid, upTo); const p = products.find((x) => x.id === pid); return q ? c / q : num(p && p.costPrice); };
     const lineQty = (it) => num(it.acceptedQty != null ? it.acceptedQty : it.qty);
     const lineCogs = (it, upTo) => it.cost != null ? num(it.cost) : lineQty(it) * unitCost(it.productId, upTo);
     const lineWaste = (it, upTo) => it.wasteCost != null ? num(it.wasteCost) : num(it.wastageQty) * unitCost(it.productId, upTo);
@@ -719,7 +729,8 @@
     payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund'],
     settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
-    purchases: ['id','companyId','number','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy','batchId','batchNo'],
+    purchases: ['id','companyId','number','invoiceNo','orderId','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy','batchId','batchNo','items'],
+    purchaseOrders: ['id','companyId','number','supplierId','date','status','items','note','receivedPurchaseId','receivedDate','createdBy','createdAt'],
     supplierPayments: ['id','companyId','supplierId','purchaseId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
     employees: ['id','companyId','name','nameBn','phone','designation','role','joiningDate','baseSalary','paymentMethod','active','createdAt'],
     salaryAdvances: ['id','companyId','employeeId','date','amount','method','note','createdBy'],
@@ -845,9 +856,19 @@
       if(!s.nameEn || (s.phone && !isValidPhone(s.phone)) || !isAmount(s.openingDue || 0)) bad('imp_records');
     });
     tables.purchases.forEach(p => {
-      if(!suppliers.has(p.supplierId)||!products.has(p.productId)||!isAmount(p.qty)||p.qty<=0||
-        !isAmount(p.unitCost)||!isAmount(p.total)||!isAmount(p.paid)||!isAmount(p.due)||
+      const multi = Array.isArray(p.items) && p.items.length;
+      const lines = multi ? p.items : [{ productId: p.productId, qty: p.qty, unitCost: p.unitCost }];
+      if(!suppliers.has(p.supplierId)||lines.some(l=>!l||!products.has(l.productId)||!isAmount(l.qty)||l.qty<=0||!isAmount(l.unitCost))||
+        !isAmount(p.total)||!isAmount(p.paid)||!isAmount(p.due)||
         Math.abs(p.total-p.paid-p.due)>0.01||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')) bad('imp_records');
+      if(multi) p.items = lines.map(l=>({ productId:l.productId, qty:l.qty, unitCost:l.unitCost, batchId:text(l.batchId,80), batchNo:text(l.batchNo,40) }));
+      else p.items = [];
+      p.invoiceNo = text(p.invoiceNo, 60); p.orderId = p.orderId || null;
+    });
+    tables.purchaseOrders.forEach(o => {
+      if(!suppliers.has(o.supplierId)||!['open','received','cancelled'].includes(o.status)||!/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')||!Array.isArray(o.items)||!o.items.length) bad('imp_records');
+      o.items = o.items.map(l=>{ if(!l||!products.has(l.productId)||!isAmount(l.qty)||l.qty<=0) bad('imp_records'); return { productId:l.productId, qty:l.qty, stock:isAmount(l.stock)?l.stock:0 }; });
+      o.receivedPurchaseId = o.receivedPurchaseId || null; o.receivedDate = o.receivedDate || '';
     });
     tables.supplierPayments.forEach(p => {
       if(!suppliers.has(p.supplierId)||!isAmount(p.amount)||p.amount<=0||
@@ -921,7 +942,7 @@
     /** Only the signed-in user's own company rows, narrowed further by role. */
     tenantData() {
       const u = currentUserRaw();
-      const empty = { users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] };
+      const empty = { users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], purchaseOrders: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [] };
       if (!u || !u.companyId) return empty;
       const mine = (t) => db[t].filter((r) => r.companyId === u.companyId);
       let products = mine('products'), customers = mine('customers'), orders = mine('orders'), payments = mine('payments');
@@ -938,7 +959,7 @@
         products = [];
       }
       if (!['owner', 'operator'].includes(u.role)) users = users.filter((x) => x.id === u.id);
-      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [], stockAdjustments: ['owner', 'operator'].includes(u.role) ? mine('stockAdjustments') : [], supplierRefunds: mine('supplierRefunds'), paymentAccounts: mine('paymentAccounts'), accountTransfers: u.role === 'owner' ? mine('accountTransfers') : [], partners: u.role === 'owner' ? mine('partners') : [], partnerDistributions: u.role === 'owner' ? mine('partnerDistributions') : [], ownerWithdrawals: u.role === 'owner' ? mine('ownerWithdrawals') : [], ownerCapital: u.role === 'owner' ? mine('ownerCapital') : [], vatPayments: u.role === 'owner' ? mine('vatPayments') : [], badDebts: u.role === 'owner' ? mine('badDebts') : [] });
+      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, purchaseOrders: ['owner', 'operator'].includes(u.role) ? mine('purchaseOrders') : [], supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [], stockAdjustments: ['owner', 'operator'].includes(u.role) ? mine('stockAdjustments') : [], supplierRefunds: mine('supplierRefunds'), paymentAccounts: mine('paymentAccounts'), accountTransfers: u.role === 'owner' ? mine('accountTransfers') : [], partners: u.role === 'owner' ? mine('partners') : [], partnerDistributions: u.role === 'owner' ? mine('partnerDistributions') : [], ownerWithdrawals: u.role === 'owner' ? mine('ownerWithdrawals') : [], ownerCapital: u.role === 'owner' ? mine('ownerCapital') : [], vatPayments: u.role === 'owner' ? mine('vatPayments') : [], badDebts: u.role === 'owner' ? mine('badDebts') : [] });
     },
 
     /* super admin */
@@ -1102,7 +1123,7 @@
       db.suppliers.filter(x => x.companyId === u.companyId && x.id === supplierId).forEach(x => {
         if (Number(x.openingDue || 0)) rows.push({ id:'opening_'+x.id, date:x.createdAt ? x.createdAt.slice(0,10) : localDate(), type:'opening', description:'Opening balance', debit:Number(x.openingDue), credit:0 });
       });
-      db.purchases.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'purchase', description:'Purchase '+x.number, debit:Number(x.total), credit:0 }));
+      db.purchases.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'purchase', description:'Purchase '+x.number+(x.invoiceNo?' · Inv '+x.invoiceNo:''), debit:Number(x.total), credit:0 }));
       db.supplierPayments.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'payment', description:'Payment · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:0, credit:Number(x.amount) }));
       db.stockAdjustments.filter(x => x.companyId === u.companyId && x.kind === 'return' && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'return', description:'Return to supplier · '+x.batchNo+' × '+x.qty, debit:0, credit:Number(x.amount) }));
       db.supplierRefunds.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'refund', description:'Refund received · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:Number(x.amount), credit:0 }));
@@ -1126,25 +1147,80 @@
         return row;
       });
     },
-    createPurchase(input) {
+    purchaseOrders() { authorize('purchases.manage'); return clone(db.purchaseOrders.filter(x => x.companyId === currentUserRaw()?.companyId)); },
+    purchaseLines,
+    /** Purchase order: what we ask a supplier for. No stock, money or ledger effect until it is received. Remembers the stock at the time of ordering. */
+    createPurchaseOrder(input) {
       authorize('purchases.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
       return transaction(d => {
         const supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===u.companyId);
-        const product=d.products.find(x=>x.id===input.productId && x.companyId===u.companyId);
-        const qty=Number(input.qty), unitCost=Number(input.unitCost), paid=Number(input.paid||0);
-        const errors={}; if(!supplier) errors.supplierId='err_required'; if(!product) errors.productId='err_required';
-        if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
-        if(!Number.isFinite(unitCost)||unitCost<0) errors.unitCost='err_required';
-        const total=qty*unitCost; if(input.method && !isMethod(input.method)) errors.method='err_required'; if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; } if(!Number.isFinite(paid)||paid<0||paid>total) errors.paid='err_required';
+        const errors={}; if(!supplier) errors.supplierId='err_required';
+        const lines=[], seen=new Set();
+        (Array.isArray(input.items)?input.items:[]).forEach(it=>{
+          const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=Number(it.qty);
+          if(!product||!Number.isFinite(qty)||qty<=0||seen.has(product.id)){ errors.items='err_purchase_items'; return; }
+          seen.add(product.id); lines.push({ productId:product.id, qty:r3(qty), stock:r3(product.stock) });
+        });
+        if(!lines.length) errors.items='err_purchase_items';
+        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const row={id:uid('po'),companyId:u.companyId,number:'PO-'+Date.now().toString().slice(-8),supplierId:supplier.id,date,status:'open',items:lines,note:text(input.note,500),receivedPurchaseId:null,receivedDate:'',createdBy:u.id,createdAt:new Date().toISOString()};
+        d.purchaseOrders.push(row); return row;
+      });
+    },
+    cancelPurchaseOrder(id) {
+      authorize('purchases.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        const o=d.purchaseOrders.find(x=>x.id===id && x.companyId===u.companyId);
+        if(!o) throw new StoreError('not_found');
+        if(o.status!=='open') throw new StoreError('po_not_open');
+        o.status='cancelled'; return o;
+      });
+    },
+    /** Purchase received: goods bought from a supplier against a supplier invoice. Many items at once; every item becomes its own stock batch at its own unit cost.
+        With input.orderId it receives that open purchase order (owner only) and closes it. */
+    createPurchase(input) {
+      authorize('purchases.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      return transaction(d => {
+        let order=null;
+        if(input.orderId){
+          authorize('purchases.receive');
+          order=d.purchaseOrders.find(x=>x.id===input.orderId && x.companyId===u.companyId);
+          if(!order) throw new StoreError('not_found');
+          if(order.status!=='open') throw new StoreError('po_not_open');
+        }
+        const supplier=d.suppliers.find(x=>x.id===(order?order.supplierId:input.supplierId) && x.companyId===u.companyId);
+        const errors={}; if(!supplier) errors.supplierId='err_required';
+        const invoiceNo=text(input.invoiceNo,60);
+        if(!invoiceNo) errors.invoiceNo='err_required';
+        else if(supplier && d.purchases.some(x=>x.companyId===u.companyId && x.supplierId===supplier.id && String(x.invoiceNo||'').toLowerCase()===invoiceNo.toLowerCase())) errors.invoiceNo='err_invoice_dup';
+        const lines=[], seen=new Set();
+        (Array.isArray(input.items)?input.items:[]).forEach(it=>{
+          const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=Number(it.qty), unitCost=Number(it.unitCost);
+          if(!product||!Number.isFinite(qty)||qty<=0||!Number.isFinite(unitCost)||unitCost<0||seen.has(product.id)){ errors.items='err_purchase_items'; return; }
+          seen.add(product.id); lines.push({ product, qty:r3(qty), unitCost, expiry:it.expiry });
+        });
+        if(!lines.length) errors.items='err_purchase_items';
+        const total=Math.round(lines.reduce((n,l)=>n+l.qty*l.unitCost,0)*100)/100, paid=Number(input.paid||0);
+        if(input.method && !isMethod(input.method)) errors.method='err_required';
+        if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; }
+        if(!Number.isFinite(paid)||paid<0||paid>total+0.005) errors.paid='err_required';
         const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         assertOpenMonth(d,u.companyId,date);
-        const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),supplierId:supplier.id,productId:product.id,qty,unitCost,total,paid,due:total-paid,date,note:text(input.note,500),createdBy:u.id};
+        const paidNow=Math.min(paid,total);
+        const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),invoiceNo,orderId:order?order.id:null,supplierId:supplier.id,productId:'',qty:0,unitCost:0,total,paid:paidNow,due:Math.round((total-paidNow)*100)/100,date,note:text(input.note,500),createdBy:u.id,batchId:'',batchNo:'',items:[]};
         d.purchases.push(purchase);
-        const batch=newBatch(d,{companyId:u.companyId,productId:product.id,batchNo:input.batchNo,date,source:'purchase',purchaseId:purchase.id,qty,unitCost,expiry:input.expiry,note:text(input.note,200)});
-        purchase.batchId=batch.id; purchase.batchNo=batch.batchNo; syncStock(d,u.companyId,product.id);
-        if(paid>0) d.supplierPayments.push({id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:purchase.id,method:input.method||'cash',amount:paid,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:'Payment at purchase',createdBy:u.id});
+        lines.forEach(l=>{
+          const batch=newBatch(d,{companyId:u.companyId,productId:l.product.id,date,source:'purchase',purchaseId:purchase.id,qty:l.qty,unitCost:l.unitCost,expiry:l.expiry,note:'Invoice '+invoiceNo});
+          purchase.items.push({productId:l.product.id,qty:l.qty,unitCost:l.unitCost,batchId:batch.id,batchNo:batch.batchNo});
+          syncStock(d,u.companyId,l.product.id);
+        });
+        if(paidNow>0) d.supplierPayments.push({id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:purchase.id,method:input.method||'cash',amount:paidNow,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:'Payment at purchase '+invoiceNo,createdBy:u.id});
+        if(order){ order.status='received'; order.receivedPurchaseId=purchase.id; order.receivedDate=date; }
         return purchase;
       });
     },
@@ -1498,7 +1574,9 @@
           opening={qty,cost};
         }
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        const today=localDate(), unit=text(input.unit||'piece',30);
+        const today=localDate(); let unit=text(input.unit||'piece',30)||'piece';
+        { const known=['piece','bottle','bag','packet','carton','case','box','kg','litre','dozen'].concat(d.products.filter(x=>x.companyId===u.companyId).map(x=>x.unit)); // same unit typed in another case -> reuse the saved spelling
+          unit=known.find(k=>String(k).toLowerCase()===unit.toLowerCase())||unit; }
         if(row){
           if(Number(row.price)!==price){
             if(!row.priceHistory||!row.priceHistory.length) row.priceHistory=[{effectiveDate:'0001-01-01',price:Number(row.price)}];
@@ -1543,6 +1621,35 @@
         const b=newBatch(d,{companyId:u.companyId,productId:p.id,date,source:'opening',qty,unitCost:cost,note:text(input.note,200)||'Initial stock'});
         syncStock(d,u.companyId,p.id);
         return b;
+      });
+    },
+    /** Opening stock for many products at once (the "Opening stock" sheet). All-or-nothing: if any filled row is wrong nothing is saved.
+        input = {date, items:[{productId, qty, unitCost}]}. Each product gets its first batch (source 'opening'); the selling price is left as it is.
+        Validation errors come back keyed by product: {['<id>.qty']:..., ['<id>.unitCost']:...}. Returns the number of products saved. */
+    addInitialStockBulk(input) {
+      authorize('stock.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const items=Array.isArray(input&&input.items)?input.items:[];
+      if(!items.length) throw new StoreError('validation',{items:'err_required'});
+      return transaction(d=>{
+        const errors={}, seen=new Set(), ok=[];
+        items.forEach(it=>{
+          const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);
+          if(!p||seen.has(p.id)) return; seen.add(p.id);
+          if(Number(p.stock)>0||batchesOf(d,u.companyId,p.id).length) { errors[p.id+'.qty']='err_required'; return; }
+          const qty=Number(it.qty), cost=Number(it.unitCost);
+          if(!Number.isFinite(qty)||qty<=0) errors[p.id+'.qty']='err_required';
+          if(!Number.isFinite(cost)||cost<=0) errors[p.id+'.unitCost']='err_required';
+          if(!errors[p.id+'.qty']&&!errors[p.id+'.unitCost']) ok.push({p,qty,cost:Math.round(cost*1000000)/1000000});
+        });
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(!ok.length) throw new StoreError('validation',{items:'err_required'});
+        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        ok.forEach(r=>{
+          newBatch(d,{companyId:u.companyId,productId:r.p.id,date,source:'opening',qty:r.qty,unitCost:r.cost,note:'Opening stock'});
+          syncStock(d,u.companyId,r.p.id);
+        });
+        return ok.length;
       });
     },
     /** One batch's life, line by line, with the warehouse balance after each line.
@@ -1914,7 +2021,7 @@
       const company=findCompany(db,u.companyId), methods=cashPockets(db,u.companyId);
       const orders=db.orders.filter(x=>x.companyId===u.companyId&&x.status==='delivered'&&String(x.date||'').slice(0,7)===month);
       const netSales=orders.reduce((sum,o)=>sum+Math.max(0,Number(o.subtotal||0)-Number(o.discount||0)),0);
-      const unitAvg=(it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const buys=db.purchases.filter(x=>x.companyId===u.companyId&&x.productId===it.productId&&x.date<=end);const q=buys.reduce((a,x)=>a+Number(x.qty||0),0),c=buys.reduce((a,x)=>a+Number(x.total||0),0);return q?c/q:Number(p&&p.costPrice||0);};
+      const unitAvg=(it)=>{const p=db.products.find(x=>x.id===it.productId&&x.companyId===u.companyId);const {q,c}=boughtOf(db.purchases.filter(x=>x.companyId===u.companyId),it.productId,end);return q?c/q:Number(p&&p.costPrice||0);};
       const cogs=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>n+(it.cost!=null?Number(it.cost):Number(it.acceptedQty!=null?it.acceptedQty:it.qty||0)*unitAvg(it)),0),0);
       const wastage=orders.reduce((sum,o)=>sum+(o.items||[]).reduce((n,it)=>n+(it.wasteCost!=null?Number(it.wasteCost):Number(it.wastageQty||0)*unitAvg(it)),0),0);
       const salaries=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);
