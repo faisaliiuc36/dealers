@@ -33,7 +33,7 @@
   }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
   const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
-  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'];
+  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'journal'];
 
   const PERMISSIONS = {
     super_admin: ['platform.view', 'companies.manage', 'backup.manage', 'owners.manage'],
@@ -459,7 +459,10 @@
     const draft = clone(read() || db);
     const result = mutator(draft);
     // Post the journal for the signed-in user's company after every change. A journal problem must never block real work.
-    try { const sid = sessionUserId(), usr = sid && draft.users.find((x) => x.id === sid); if (usr && usr.companyId) syncJournal(draft, usr.companyId); } catch (e) { /* the Journal page offers a rebuild */ }
+    // A change that would alter a closed month is refused here: the whole save is cancelled and nothing is written.
+    // Any other journal problem must not block real work; the next save posts what is missing.
+    try { const sid = sessionUserId(), usr = sid && draft.users.find((x) => x.id === sid); if (usr && usr.companyId) syncJournal(draft, usr.companyId); }
+    catch (e) { if (e && e.ledgerBlocked) { const err = new StoreError('ledger_closed'); err.refs = e.refs; throw err; } }
     persist(draft);
     db = draft;
     return result === undefined ? undefined : clone(result);
@@ -523,11 +526,12 @@
     return { unitCost, lineQty, lineCogs, lineWaste, orderFig };
   }
 
-  /** Income statement + balance sheet for one company, as at the end of `month` (data-only, no auth).
+  /** INDEPENDENT CONTROL ONLY. The statements do NOT use this: they read the ledger (buildAccountReports below). This recalculates the same figures from the
+      raw records so the Journal "Check" tab can show where the records and the ledger disagree (a bug, or a record changed without posting).
       Revenue = what was actually sold (accepted qty x price, discount scaled); VAT is kept out of revenue as a liability.
       Owner's equity is built from recorded items (opening position + capital introduced + profit - payouts), and the sheet shows a real check
       line instead of a balancing figure. */
-  function buildAccountReports(d, cid, month) {
+  function recordFigures(d, cid, month) {
     const end = month + '-31', num = (v) => Number(v) || 0, sum = (rows, f) => rows.reduce((n, x) => n + num(f(x)), 0), r2 = (v) => Math.round(num(v) * 100) / 100;
     const mine = (t) => (d[t] || []).filter((x) => x.companyId === cid);
     const company = findCompany(d, cid);
@@ -607,7 +611,7 @@
     // Each supplier on its own: a debit balance is a payable (liability), a credit balance (paid in full, then returned goods) is money they owe us = an asset.
     const supBal = mine('suppliers').map((s) => supplierBalanceOf(d, cid, s.id, upTo));
     const payables = sum(supBal, (b) => Math.max(0, b)), supplierReceivables = sum(supBal, (b) => Math.max(0, -b));
-    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatPayable = cum.vat - sum(mine('vatPayments').filter(upTo), (x) => x.amount);   // VAT collected from customers is owed to the government until paid
+    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatNet = cum.vat - sum(purchases.filter(upTo), (x) => x.vat) - sum(mine('vatPayments').filter(upTo), (x) => x.amount), vatPayable = Math.max(0, vatNet), vatRecoverable = Math.max(0, -vatNet);   // VAT collected from customers is owed to the government until paid
     const distributions = sum(mine('partnerDistributions').filter(upTo), (x) => x.amount);   // profit paid out to partners reduces equity
     const drawings = sum(mine('ownerWithdrawals').filter(upTo), (x) => x.amount);   // owner withdrawals: not an expense, reduces owner's equity
     /* Owner's capital from recorded items only: what the business started with + what the owner later put in. */
@@ -617,12 +621,31 @@
     const capitalIntroduced = sum(mine('ownerCapital').filter(upTo), (x) => x.amount) + sum(assetsAll.filter((a) => a.payMode === 'owner'), (a) => a.purchaseCost)
       + sum(mine('batches').filter((b) => b.source === 'manual' && b.batchNo !== 'RETURN' && String(b.date || '') <= end), (b) => num(b.qty) * num(b.unitCost));
     const capital = capitalOpening + capitalIntroduced, totalEquity = capital + retained - distributions - drawings;
-    const totalAssets = cashTotal + receivables + supplierReceivables + inventory + inTransit + empAdvances + prepaidExpenses + fixedNet, totalLiabilities = payables + vatPayable + customerAdvances + accruedExpenses;
+    const totalAssets = cashTotal + receivables + supplierReceivables + inventory + inTransit + empAdvances + prepaidExpenses + fixedNet + vatRecoverable, totalLiabilities = payables + vatPayable + customerAdvances + accruedExpenses;
     const check = r2(totalAssets - totalLiabilities - totalEquity);   // must be 0: anything else means an entry is missing or wrong somewhere
     const balance = { month, asAt: end.slice(0, 7), cash, cashTotal, receivables, supplierReceivables, inventory, inTransit, empAdvances, prepaidExpenses, fixedCost, accumulatedDepreciation: accDep, fixedNet, totalAssets,
-      payables, vatPayable, customerAdvances, accruedExpenses, totalLiabilities, capitalOpening, capitalIntroduced, capital, retained, distributions, drawings, totalEquity, totalLiabilitiesEquity: totalLiabilities + totalEquity, check, balanced: Math.abs(check) < 1 };
+      payables, vatPayable, vatRecoverable, customerAdvances, accruedExpenses, totalLiabilities, capitalOpening, capitalIntroduced, capital, retained, distributions, drawings, totalEquity, totalLiabilitiesEquity: totalLiabilities + totalEquity, check, balanced: Math.abs(check) < 1 };
     const rr = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
     return { income: rr(income), balance: rr(balance), company: { nameEn: company.nameEn, nameBn: company.nameBn, address: company.address, addressBn: company.addressBn, code: company.code } };
+  }
+  /** Income Statement + Balance Sheet for one company as at the end of `month`. EVERY figure is read from the ledger (js/journal.js figures());
+      nothing is calculated from the records, so the statements, the trial balance and the ledger can never disagree. Only labels (bill names, the list of
+      cash / bKash / bank pockets, so an empty pocket still shows) come from the records. */
+  function buildAccountReports(d, cid, month) {
+    const J = global.DealerJournal, company = findCompany(d, cid), r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+    const f = J.figures((d.journal || []).filter((e) => e.companyId === cid), month);
+    const byMethod = new Map(f.balance.cash.map((x) => [x.method, x.balance]));
+    const pockets = cashPockets(d, cid); f.balance.cash.forEach((x) => { if (!pockets.includes(x.method)) pockets.push(x.method); });
+    const cash = pockets.map((method) => ({ method, balance: r2(byMethod.get(method)) }));
+    const income = f.income, balance = Object.assign({}, f.balance, { cash });
+    income.utilityLines = income.utilityLines.map((l) => { const r = (d.utilityCosts || []).find((x) => x.id === l.id && x.companyId === cid); return { name: r ? r.name : '', nameBn: r ? (r.nameBn || r.name) : '', amount: l.amount }; });
+    return { income, balance, company: { nameEn: company.nameEn, nameBn: company.nameBn, address: company.address, addressBn: company.addressBn, code: company.code } };
+  }
+  /** Makes sure the ledger exists and is on the current posting rules before a statement is read (only does work the first time, or after a rule upgrade). */
+  function ensureLedger(cid) {
+    const m = (db.journalMeta || []).find((x) => x.companyId === cid);
+    if (m && m.version === global.DealerJournal.VERSION) return;
+    try { const d = clone(db), st = syncJournal(d, cid); if (st && st.posted) { persist(d); db = d; } } catch (e) { if (!(e && e.ledgerBlocked)) throw e; }
   }
   function saveAccountSnapshot(d, cid, month, user) {
     const built = buildAccountReports(d, cid, month), now = new Date().toISOString();
@@ -635,9 +658,9 @@
   }
 
   /** Posts / refreshes the double-entry journal of one company from its records (see js/journal.js). */
-  function syncJournal(d, cid) {
+  function syncJournal(d, cid, opt) {
     if (!global.DealerJournal || !cid || !findCompany(d, cid)) return null;
-    return global.DealerJournal.sync(d, cid, reportRules(d, cid), { uid, now: new Date().toISOString() });
+    return global.DealerJournal.sync(d, cid, reportRules(d, cid), { uid, now: new Date().toISOString(), today: localDate(), userId: sessionUserId() || '', adjust: !!(opt && opt.adjust) });
   }
 
   function logActivity(draft, type, company) {
@@ -729,7 +752,7 @@
     payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund'],
     settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
-    purchases: ['id','companyId','number','invoiceNo','orderId','supplierId','productId','qty','unitCost','total','paid','due','date','note','createdBy','batchId','batchNo','items'],
+    purchases: ['id','companyId','number','invoiceNo','orderId','supplierId','productId','qty','unitCost','vat','total','paid','due','date','note','createdBy','batchId','batchNo','items'],
     purchaseOrders: ['id','companyId','number','supplierId','date','status','items','note','receivedPurchaseId','receivedDate','createdBy','createdAt'],
     supplierPayments: ['id','companyId','supplierId','purchaseId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
     employees: ['id','companyId','name','nameBn','phone','designation','role','joiningDate','baseSalary','paymentMethod','active','createdAt'],
@@ -749,19 +772,22 @@
     vatPayments: ['id','companyId','method','amount','date','note','createdBy'],
     badDebts: ['id','companyId','customerId','amount','date','note','createdBy'],
     supplierRefunds: ['id','companyId','supplierId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
+    journal: ['id','companyId','seq','ref','date','kind','of','memo','lines','party','postedAt','postedBy','rev','reverses','reason','adjustment','unbalanced','restated','legacy','changedAt'],
     stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','date','cause','note','supplierId','purchaseId','createdBy','createdAt']
   };
   /** Whitelists keys and coerces each value to a safe primitive. */
-  const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue'];
+  const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'seq', 'rev', 'unbalanced'];
   function pick(row, keys) {
     const out = {};
     keys.forEach((k) => {
       const v = row[k];
+      if (k === 'lines') { out[k] = (Array.isArray(v) ? v : []).map((l) => ({ a: text(l && l.a, 20), s: text(l && l.s, 80), dr: Number(l && l.dr) || 0, cr: Number(l && l.cr) || 0 })); return; }   // journal lines
+      if (k === 'party') { out[k] = v && typeof v === 'object' ? { type: text(v.type, 20), id: text(v.id, 80) } : null; return; }
       if (k === 'items' || k === 'paymentMethods' || k === 'customDeductions' || k === 'priceHistory') out[k] = clone(v || []);
       else if (k === 'orders' || k === 'adjustments' || k === 'shops' || k === 'history') out[k] = clone(Array.isArray(v) ? v : []); // settlement detail rows
       else if (k === 'totals') out[k] = v && typeof v === 'object' ? clone(v) : {};
       else if (NUMERIC.includes(k)) out[k] = v;
-      else if (k === 'active' || k === 'generated' || k === 'direct' || k === 'refund' || k === 'walkIn') out[k] = v === true;
+      else if (k === 'active' || k === 'generated' || k === 'direct' || k === 'refund' || k === 'walkIn' || k === 'restated' || k === 'legacy' || k === 'adjustment') out[k] = v === true;
       else if (v === null) out[k] = null;
       else if (k === 'logo') out[k] = v || '';
       else out[k] = text(v, 300);
@@ -851,6 +877,11 @@
       if (p.orderId !== null && !orders.has(p.orderId)) bad('imp_records');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '')) bad('imp_records');
     });
+    const JA = global.DealerJournal ? global.DealerJournal.ACCOUNTS : {};
+    tables.journal.forEach((e) => {   // a restored ledger must still be a valid, balanced ledger
+      const dr = e.lines.reduce((n, l) => n + l.dr, 0), cr = e.lines.reduce((n, l) => n + l.cr, 0);
+      if (!e.ref || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || !isAmount(e.seq) || !e.lines.length || e.lines.some((l) => !JA[l.a] || !isAmount(l.dr) || !isAmount(l.cr)) || (!e.unbalanced && Math.abs(dr - cr) > 0.01)) bad('imp_records');
+    });
     tables.suppliers.forEach(s => {
       s.phone=normalizePhone(s.phone);
       if(!s.nameEn || (s.phone && !isValidPhone(s.phone)) || !isAmount(s.openingDue || 0)) bad('imp_records');
@@ -864,6 +895,7 @@
       if(multi) p.items = lines.map(l=>({ productId:l.productId, qty:l.qty, unitCost:l.unitCost, batchId:text(l.batchId,80), batchNo:text(l.batchNo,40) }));
       else p.items = [];
       p.invoiceNo = text(p.invoiceNo, 60); p.orderId = p.orderId || null;
+      p.vat = isAmount(p.vat) ? p.vat : 0; if (p.vat > p.total + 0.005) bad('imp_records');
     });
     tables.purchaseOrders.forEach(o => {
       if(!suppliers.has(o.supplierId)||!['open','received','cancelled'].includes(o.status)||!/^\d{4}-\d{2}-\d{2}$/.test(o.date||'')||!Array.isArray(o.items)||!o.items.length) bad('imp_records');
@@ -1087,7 +1119,8 @@
       authorize('backup.manage');
       const company = findCompany(db, id);
       const payload = { format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), company: pick(company, FIELDS.company) };
-      TENANT_TABLES.forEach((t) => { payload[t] = db[t].filter((r) => r.companyId === id).map((r) => pick(r, FIELDS[t])); });
+      TENANT_TABLES.forEach((t) => { payload[t] = db[t].filter((r) => r.companyId === id).map((r) => pick(r, FIELDS[t])); });   // includes the ledger (journal), which is data and cannot be rebuilt
+      const jm = (db.journalMeta || []).find((m) => m.companyId === id); payload.journalMeta = jm ? { firstBuiltAt: text(jm.firstBuiltAt, 40), version: Number(jm.version) || 1 } : null;
       return clone(payload);
     },
     previewBackup(payload) {
@@ -1106,7 +1139,11 @@
         tables.users.forEach((u) => { u.password = oldPasswords.get(u.id) || DEMO_PASSWORD; });
         d.companies = d.companies.filter((c) => c.id !== company.id).concat(company);
         TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== company.id).concat(tables[t]); }); migrateBatches(d);
-        d.journal = (d.journal || []).filter((e) => e.companyId !== company.id); d.journalMeta = (d.journalMeta || []).filter((m) => m.companyId !== company.id); syncJournal(d, company.id);   // the journal is derived, so it is rebuilt from the restored records
+        // The ledger comes back exactly as it was backed up. A backup made before the ledger existed has none, so it starts now.
+        // Anything that differs from the restored records is posted as reversing + new entries dated today; closed months stay untouched.
+        d.journalMeta = (d.journalMeta || []).filter((m) => m.companyId !== company.id);
+        if (tables.journal.length) { const jm = payload.journalMeta || {}; d.journalMeta.push({ companyId: company.id, firstBuiltAt: text(jm.firstBuiltAt, 40) || new Date().toISOString(), version: Number(jm.version) || 1, ledger: true }); }
+        syncJournal(d, company.id, { adjust: true });
         logActivity(d, 'restored', company);
         return company;
       });
@@ -1204,7 +1241,10 @@
           seen.add(product.id); lines.push({ product, qty:r3(qty), unitCost, expiry:it.expiry });
         });
         if(!lines.length) errors.items='err_purchase_items';
-        const total=Math.round(lines.reduce((n,l)=>n+l.qty*l.unitCost,0)*100)/100, paid=Number(input.paid||0);
+        // Unit costs are WITHOUT reclaimable VAT; input VAT is entered separately and added to the invoice total. (VAT you cannot reclaim: put it in the unit cost and leave this at 0.)
+        const goods=Math.round(lines.reduce((n,l)=>n+l.qty*l.unitCost,0)*100)/100, vat=Math.round((Number(input.vat)||0)*100)/100;
+        if(!Number.isFinite(vat)||vat<0||vat>goods+0.005) errors.vat='err_required';
+        const total=Math.round((goods+vat)*100)/100, paid=Number(input.paid||0);
         if(input.method && !isMethod(input.method)) errors.method='err_required';
         if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; }
         if(!Number.isFinite(paid)||paid<0||paid>total+0.005) errors.paid='err_required';
@@ -1212,7 +1252,7 @@
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         assertOpenMonth(d,u.companyId,date);
         const paidNow=Math.min(paid,total);
-        const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),invoiceNo,orderId:order?order.id:null,supplierId:supplier.id,productId:'',qty:0,unitCost:0,total,paid:paidNow,due:Math.round((total-paidNow)*100)/100,date,note:text(input.note,500),createdBy:u.id,batchId:'',batchNo:'',items:[]};
+        const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),invoiceNo,orderId:order?order.id:null,supplierId:supplier.id,productId:'',qty:0,unitCost:0,vat,total,paid:paidNow,due:Math.round((total-paidNow)*100)/100,date,note:text(input.note,500),createdBy:u.id,batchId:'',batchNo:'',items:[]};
         d.purchases.push(purchase);
         lines.forEach(l=>{
           const batch=newBatch(d,{companyId:u.companyId,productId:l.product.id,date,source:'purchase',purchaseId:purchase.id,qty:l.qty,unitCost:l.unitCost,expiry:l.expiry,note:'Invoice '+invoiceNo});
@@ -1247,6 +1287,7 @@
     pocketBalances() {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) return [];
+      ensureLedger(u.companyId);
       return clone(buildAccountReports(db,u.companyId,localDate().slice(0,7)).balance.cash);
     },
     /** Moves money between two of the dealer's own pockets (cash <-> bKash <-> bank ...). Total cash does not change. */
@@ -1315,6 +1356,14 @@
         const row={id:uid('vp'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
         d.vatPayments.push(row); return row;
       });
+    },
+    /** VAT return for a month: output VAT on sales, input VAT on purchases, net, payments, balance carried. Read from the ledger. */
+    vatReturn(month) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      ensureLedger(u.companyId);
+      return clone(global.DealerJournal.vatReturn(db.journal.filter(e=>e.companyId===u.companyId),month));
     },
     /** Write off a customer's due as a lost debt: the due goes down, the amount is an expense (bad debt). No cash moves. */
     writeOffCustomerDue(customerId, input) {
@@ -1427,20 +1476,15 @@
     journalOverview() {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
-      const d=clone(db), st=syncJournal(d,u.companyId);
-      if(st && (st.rebuilt||st.added||st.changed||st.removed)){ persist(d); db=d; }
+      const d=clone(db); let st=null, blocked=[];
+      try { st=syncJournal(d,u.companyId); } catch(e) { if(e&&e.ledgerBlocked) blocked=e.refs; else throw e; }
+      if(st && st.posted){ persist(d); db=d; }
       const mine=db.journal.filter(e=>e.companyId===u.companyId), meta=db.journalMeta.find(m=>m.companyId===u.companyId)||{};
       const dr=mine.reduce((n,e)=>n+e.lines.reduce((a,l)=>a+l.dr,0),0), cr=mine.reduce((n,e)=>n+e.lines.reduce((a,l)=>a+l.cr,0),0);
-      return clone({ entries:mine.length, firstBuiltAt:meta.firstBuiltAt||'', syncedAt:meta.syncedAt||'', version:meta.version||0, debit:Math.round(dr*100)/100, credit:Math.round(cr*100)/100, balanced:Math.abs(dr-cr)<0.01,
-        unbalanced:mine.filter(e=>e.unbalanced).length, restated:mine.filter(e=>e.restated).length, removedInClosed:meta.removedInClosed||0, lastSync:st||null });
+      return clone({ entries:mine.length, reversals:mine.filter(e=>e.reverses).length, firstBuiltAt:meta.firstBuiltAt||'', syncedAt:meta.syncedAt||'', version:meta.version||0, debit:Math.round(dr*100)/100, credit:Math.round(cr*100)/100, balanced:Math.abs(dr-cr)<0.01,
+        unbalanced:mine.filter(e=>e.unbalanced).length, restated:mine.filter(e=>e.restated).length, blocked:blocked.length, lastSync:st||null });
     },
-    /** Throws away this company's journal and posts it again from the records. */
-    journalRebuild() {
-      authorize('accounts.manage');
-      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
-      transaction(d=>{ d.journal=d.journal.filter(e=>e.companyId!==u.companyId); d.journalMeta=d.journalMeta.filter(m=>m.companyId!==u.companyId); syncJournal(d,u.companyId); });
-      return this.journalOverview();
-    },
+    /* There is deliberately no "rebuild journal": the ledger is permanent. A wrong entry is corrected by a reversing entry (posted automatically when its record changes). */
     /** Entries newest first. filter = { from, to, account, kind, q, limit, offset }; each line carries the name of its shop / supplier / account. */
     journalEntries(filter) {
       authorize('accounts.manage');
@@ -1449,9 +1493,10 @@
       const cust=new Map(db.customers.filter(x=>x.companyId===cid).map(x=>[x.id,x])), sup=new Map(db.suppliers.filter(x=>x.companyId===cid).map(x=>[x.id,x])), emp=new Map(db.employees.filter(x=>x.companyId===cid).map(x=>[x.id,x])), par=new Map(db.partners.filter(x=>x.companyId===cid).map(x=>[x.id,x]));
       const nameOf=(type,id)=>{ const r=type==='customer'?cust.get(id):type==='supplier'?sup.get(id):type==='employee'?emp.get(id):type==='partner'?par.get(id):null; return r?{en:r.shopEn||r.nameEn||r.name||'',bn:r.shopBn||r.nameBn||r.nameEn||r.name||''}:{en:'',bn:''}; };
       let rows=db.journal.filter(e=>e.companyId===cid&&(!f.from||e.date>=f.from)&&(!f.to||e.date<=f.to)&&(!f.kind||e.kind===f.kind)&&(!f.account||e.lines.some(l=>l.a===f.account)));
-      const named=rows.map(e=>{ const p=e.party?nameOf(e.party.type,e.party.id):{en:'',bn:''}; return Object.assign({},e,{partyEn:p.en,partyBn:p.bn}); });
+      const usr=new Map(db.users.filter(x=>x.companyId===cid).map(x=>[x.id,x])), reversedIds=new Set(db.journal.filter(e=>e.companyId===cid&&e.reverses).map(e=>e.reverses));
+      const named=rows.map(e=>{ const p=e.party?nameOf(e.party.type,e.party.id):{en:'',bn:''}, w=usr.get(e.postedBy); return Object.assign({},e,{partyEn:p.en,partyBn:p.bn,byEn:w?w.name:'',byBn:w?(w.nameBn||w.name):'',reversed:reversedIds.has(e.id)}); });
       rows=q?named.filter(e=>(e.memo+' '+e.ref+' '+e.partyEn+' '+e.partyBn).toLowerCase().includes(q)):named;
-      rows.sort((a,b)=>b.date.localeCompare(a.date)||a.ref.localeCompare(b.ref));
+      rows.sort((a,b)=>b.date.localeCompare(a.date)||(b.seq||0)-(a.seq||0));
       const total=rows.length, off=Math.max(0,Number(f.offset)||0), lim=Math.max(1,Math.min(500,Number(f.limit)||100));
       const page=rows.slice(off,off+lim).map(e=>Object.assign({},e,{lines:e.lines.map(l=>{ const n=l.a==='AR'?nameOf('customer',l.s):l.a==='AP'?nameOf('supplier',l.s):{en:'',bn:''}; return Object.assign({},l,{sEn:n.en,sBn:n.bn}); })}));
       return clone({ total, rows:page, kinds:Array.from(new Set(db.journal.filter(e=>e.companyId===cid).map(e=>e.kind))).sort() });
@@ -1467,7 +1512,7 @@
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
       this.journalOverview();
-      const J=global.DealerJournal, entries=db.journal.filter(e=>e.companyId===u.companyId), rep=buildAccountReports(db,u.companyId,month), rc=J.reconcile(entries,rep,month);
+      const J=global.DealerJournal, entries=db.journal.filter(e=>e.companyId===u.companyId), rep=recordFigures(db,u.companyId,month), rc=J.reconcile(entries,rep,month);
       const shops=new Map(db.customers.filter(x=>x.companyId===u.companyId).map(x=>[x.id,x]));
       const gaps=J.dueGaps(entries,Array.from(shops.values()),'9999-12').slice(0,100).map(g=>{ const c=shops.get(g.customerId)||{}; return Object.assign({},g,{shopEn:c.shopEn||'',shopBn:c.shopBn||c.shopEn||''}); });
       return clone({ month, rows:rc.rows, matched:rc.matched, total:rc.total, allMatch:rc.allMatch, dueGaps:gaps, reportCheck:rep.balance.check, reportBalanced:rep.balance.balanced, journalBalanced:J.trialBalance(entries,month).balanced,
@@ -1478,6 +1523,7 @@
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      ensureLedger(u.companyId);
       const b=buildAccountReports(db,u.companyId,month);
       return { month, monthProfit:b.income.netProfit, cumulativeProfit:b.balance.retained, distributed:b.balance.distributions, undistributed:Math.round((b.balance.retained-b.balance.distributions)*100)/100 };
     },
@@ -2029,6 +2075,7 @@
       const utilities=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
       const depreciation=db.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
       const paymentBalances=methods.map(method=>{const inflow=db.payments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const trIn=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.toMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), trOut=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.fromMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), partnerOut=db.partnerDistributions.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const supplierIn=db.supplierRefunds.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const stockOut=db.supplierPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const salaryOut=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);const advanceOut=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const utilityOut=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);const ownerOut=db.ownerWithdrawals.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const vatOut=db.vatPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), capIn=db.ownerCapital.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), assetOut=db.fixedAssets.filter(x=>x.companyId===u.companyId&&x.payMode==='account'&&x.payMethod===method&&inMonth({date:x.purchaseDate})).reduce((n,x)=>n+Number(x.purchaseCost||0),0);return {method,capIn,assetOut,vatOut,inflow:inflow+supplierIn+trIn+capIn,supplierIn,trIn,trOut,partnerOut,stockOut,salaryOut,advanceOut,utilityOut,ownerOut,outflow:stockOut+salaryOut+advanceOut+utilityOut+trOut+partnerOut+ownerOut+assetOut+vatOut,net:inflow+supplierIn+trIn+capIn-trOut-partnerOut-ownerOut-assetOut-vatOut-stockOut-salaryOut-advanceOut-utilityOut};});
+      ensureLedger(u.companyId);
       const inc=buildAccountReports(db,u.companyId,month).income;   // same figures as the Income Statement
       const closure=db.accountClosures.find(x=>x.companyId===u.companyId&&x.month===month)||null;
       return clone({month,company:{nameEn:company.nameEn,nameBn:company.nameBn,address:company.address,addressBn:company.addressBn,code:company.code},netSales:inc.netSales,cogs:inc.cogs,wastage:inc.wastage,salaries:inc.salaries,advances,utilities:inc.utilities,depreciation:inc.depreciation,netProfit:inc.netProfit,paymentBalances,closed:!!closure,closure});
@@ -2078,6 +2125,7 @@
       if(!this.accountsWindowOpen(month)) throw new StoreError('reprocess_locked');
       const ob=db.accountOpening.find(x=>x.companyId===u.companyId);
       if(!ob||ob.month>month) throw new StoreError('opening_required');   // opening balances first, then the first month's accounts
+      ensureLedger(u.companyId);
       return transaction(d=>saveAccountSnapshot(d,u.companyId,month,u));
     },
     /* Super Admin: any company, any month, no time limit. */
@@ -2088,6 +2136,7 @@
     adminReprocessAccounts(companyId, month) {
       const u=currentUserRaw(); if(!u||u.role!=='super_admin') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')||month>localDate().slice(0,7)||!findCompany(db,companyId)) throw new StoreError('validation');
+      ensureLedger(companyId);
       return transaction(d=>saveAccountSnapshot(d,companyId,month,u));
     },
     closeAccountsMonth(month) {

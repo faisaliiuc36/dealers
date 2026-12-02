@@ -1,0 +1,62 @@
+/* Customers + Purchases redesign: card rows, KPI strips, one primary action + overflow menu.
+   Reuses .sx-* (sales-ui.css) and .ox-* pieces. Loaded last; theme tokens keep dark mode working. */
+.cx-kpis{padding-top:0}
+.px-kpis{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));padding:0}
+
+/* ---- customers ---- */
+.cx-list{padding:.8rem 1.25rem 1.25rem;display:flex;flex-direction:column;gap:.55rem}
+.cx-head,.cx-card{display:grid;grid-template-columns:minmax(0,1.9fr) 1fr 1.2fr 1.1fr 16.5rem;gap:.75rem;align-items:center}
+.cx-head{padding:.2rem 1rem;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--dx-mute,#7b8b98)}
+.cx-head .r{text-align:right}
+.cx-card{padding:.8rem 1rem;border-radius:16px;background:var(--dx-surface,#fff);border:1px solid var(--dx-line,#e2e8ed);border-left:4px solid var(--dx-line-strong,#c9d3db);transition:.15s}
+.cx-card.cx-has-due{border-left-color:#f43f5e}
+.cx-card:hover{box-shadow:0 10px 26px -16px rgba(15,23,42,.4)}
+.cx-shop{display:flex;align-items:center;gap:.65rem;min-width:0}
+.cx-tel{display:inline-flex;align-items:center;gap:.35rem;font-weight:700;font-size:.85rem;color:var(--dx-a,#168b80);text-decoration:none;justify-self:start}
+.cx-tel:hover{text-decoration:underline}
+.cx-area{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;min-width:0}
+.cx-area small{font-size:.76rem;font-weight:600;color:var(--dx-mute,#7b8b98)}
+.cx-due{display:flex;flex-direction:column;align-items:flex-end;line-height:1.25}
+.cx-due b{font-size:1rem;font-weight:800;font-variant-numeric:tabular-nums}
+.cx-due small{font-size:.72rem;font-weight:600;color:var(--dx-mute,#7b8b98);margin-top:.2rem}
+.cx-clear{color:var(--dx-mute,#7b8b98);font-weight:700!important;font-size:.85rem!important}
+.cx-act{justify-content:flex-end}
+
+/* ---- purchases ---- */
+.px-list{padding:.8rem 1.25rem 1.25rem;display:flex;flex-direction:column;gap:.55rem}
+.px-head,.px-card{display:grid;grid-template-columns:1.2fr 1.4fr 1.5fr 1fr 6.5rem 12.5rem;gap:.75rem;align-items:center}
+.px-head{padding:.2rem 1rem;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--dx-mute,#7b8b98)}
+.px-head .r{text-align:right}
+.px-card{padding:.8rem 1rem;border-radius:16px;background:var(--dx-surface,#fff);border:1px solid var(--dx-line,#e2e8ed);border-left:4px solid var(--dx-line-strong,#c9d3db);transition:.15s}
+.px-card:hover{box-shadow:0 10px 26px -16px rgba(15,23,42,.4)}
+.px-po{border-left-color:#8b5cf6}.px-due{border-left-color:#f59e0b}.px-ok{border-left-color:#22c55e}
+.px-no{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;line-height:1.25;min-width:0}
+.px-no b{font-size:.88rem;font-weight:800;color:var(--dx-a,#168b80)}
+.px-no small{font-size:.74rem;font-weight:600;color:var(--dx-mute,#7b8b98)}
+.px-act{justify-content:flex-end}
+.px-list .pu-items{min-width:0}
+
+/* ---- dark + tablet + mobile ---- */
+html[data-theme="dark"] .cx-card,html[data-theme="dark"] .px-card{background-color:var(--dx-surface)}
+@media (max-width:1100px){.cx-head,.cx-card{grid-template-columns:minmax(0,1.8fr) 1fr 1.2fr 1.1fr 12rem}.px-head,.px-card{grid-template-columns:1.1fr 1.3fr 1.4fr 1fr 6rem 11.5rem}}
+@media (max-width:860px){
+  .cx-head,.px-head{display:none}
+  .cx-list,.px-list{padding:.8rem}
+  .cx-card{grid-template-columns:1fr auto;grid-template-areas:"shop due" "tel area" "act act";row-gap:.5rem}
+  .cx-shop{grid-area:shop}.cx-due{grid-area:due}.cx-tel{grid-area:tel}.cx-area{grid-area:area;align-items:flex-end}
+  .cx-card .cx-act{grid-area:act;border-top:1px solid var(--dx-line,#e2e8ed);padding-top:.55rem;justify-content:flex-end}
+  .px-card{grid-template-columns:1fr auto;grid-template-areas:"no tot" "shop st" "items items" "act act";row-gap:.5rem}
+  .px-no{grid-area:no}.px-card .cx-shop{grid-area:shop}.px-card .ox-tot{grid-area:tot}.px-card .ox-stw{grid-area:st;justify-self:end}.px-card .pu-items{grid-area:items}
+  .px-card .px-act{grid-area:act;border-top:1px solid var(--dx-line,#e2e8ed);padding-top:.55rem}
+  .cx-act .btn-primary,.cx-act .btn-soft,.px-act .btn-primary,.px-act .btn-soft{flex:1;min-height:42px}
+  .px-kpis{grid-template-columns:1fr 1fr}
+}
+@media print{.cx-act,.px-act{display:none}}
+
+.cx-act,.px-act{flex-wrap:wrap}
+@media (max-width:860px){.cx-list,.px-list{padding-bottom:5.5rem}.sx-kpis>.sx-kpi:last-child:nth-child(odd){grid-column:1/-1}}
+
+/* Row menus (⋯) must not be clipped by the card: let the card overflow whenever it holds one. */
+.card-flush:has(.sx-more){overflow:visible}
+.sx-more{z-index:5}.sx-more:has(.sx-menu[style*="display: none"]) {z-index:5}
+.cx-card:has(.sx-menu:not([style*="display: none"])),.sp-card:has(.sx-menu:not([style*="display: none"])),.ox-card:has(.sx-menu:not([style*="display: none"])){position:relative;z-index:40}

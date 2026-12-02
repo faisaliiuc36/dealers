@@ -1,0 +1,44 @@
+/* Stock + Suppliers redesign. Reuses .sx-* (KPIs, bars, menus) and .cx-* / .px-* rows. Theme tokens keep dark mode working. */
+.sk-kpis{padding:0 1.25rem .9rem}
+.sk-list{gap:.6rem}
+.sk-prod{--c:#22c55e;border-radius:16px;border:1px solid var(--dx-line,#e2e8ed);border-left:4px solid var(--c);background:var(--dx-surface,#fff);overflow:visible;transition:.15s}
+.sk-prod:hover{box-shadow:0 10px 26px -16px rgba(15,23,42,.4)}
+.sk-s-low{--c:#f59e0b}.sk-s-out{--c:#f43f5e}
+.sk-head{flex-wrap:nowrap;gap:.8rem;padding:.8rem 1rem}
+.sk-ic{flex:none;width:2.5rem;height:2.5rem;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c)}
+.sk-name strong{font-size:.92rem;color:var(--dx-ink,#1b2a35)}
+.sk-bar{width:100%;max-width:11rem;margin-top:.4rem;align-self:flex-start;background:color-mix(in srgb,var(--c) 18%,transparent)}
+.sk-bar u{background:var(--c)}
+.sk-re{display:block;margin-top:.2rem;font-size:.72rem;font-weight:600;color:var(--dx-mute,#7b8b98)}
+.sk-qty b{font-size:1.02rem;font-variant-numeric:tabular-nums}
+.sk-qty small{color:var(--dx-mute,#7b8b98)}
+.sk-s-low .sk-qty b{color:#d97706}
+.sk-batches{border-radius:0 0 16px 16px;background:var(--dx-surface-2,#f3f6f9);border-top:1px dashed var(--dx-line,#e2e8ed)}
+.sk-b .no{color:var(--dx-ink,#1b2a35)}
+.sk-b .meta,.sk-lbl{color:var(--dx-mute,#7b8b98)}
+.sk-acts{align-items:center;flex-wrap:nowrap}
+.sk-acts .sx-menu{min-width:9.5rem}
+
+/* suppliers rows */
+.sp-head,.sp-card{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.2fr) 19.5rem;gap:.75rem;align-items:center}
+.sp-head{padding:.2rem 1rem;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--dx-mute,#7b8b98)}
+.sp-head .r{text-align:right}
+.sp-card{padding:.8rem 1rem;border-radius:16px;background:var(--dx-surface,#fff);border:1px solid var(--dx-line,#e2e8ed);border-left:4px solid var(--dx-line-strong,#c9d3db);transition:.15s}
+.sp-card:hover{box-shadow:0 10px 26px -16px rgba(15,23,42,.4)}
+.sp-owe{border-left-color:#f59e0b}.sp-rec{border-left-color:#22c55e}
+html[data-theme="dark"] .sk-prod,html[data-theme="dark"] .sp-card{background-color:var(--dx-surface)}
+@media (max-width:1100px){.sp-head,.sp-card{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) 17.5rem}}
+@media (max-width:860px){
+  .sk-kpis{padding:0 .8rem .6rem}
+  .sk-head{flex-wrap:wrap}.sk-name{flex:1 1 9rem}
+  .sk-bar{max-width:100%}
+  .sp-head{display:none}
+  .sp-card{grid-template-columns:1fr auto;grid-template-areas:"shop due" "tel tel" "act act";row-gap:.5rem}
+  .sp-card .cx-shop{grid-area:shop}.sp-card .cx-due{grid-area:due}.sp-card .cx-tel{grid-area:tel}
+  .sp-card .cx-act{grid-area:act;border-top:1px solid var(--dx-line,#e2e8ed);padding-top:.55rem}
+  .sp-card .cx-act .btn-primary,.sp-card .cx-act .btn-soft{flex:1;min-height:42px}
+}
+@media print{.sp-card .cx-act,.sk-acts{display:none}}
+
+.sp-card .cx-act{flex-wrap:wrap}
+@media (max-width:860px){.sp-nophone{display:none}}

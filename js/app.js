@@ -8,7 +8,7 @@
 
   const NAV = {
     super_admin: [['dashboard', 'home'], ['companies', 'building'], ['reprocess', 'clipboard'], ['backup', 'archive'], ['access', 'shield']],
-    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['payaccounts', 'wallet'], ['partners', 'users'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['journal', 'layers'], ['team', 'users'], ['access', 'shield']],
+    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['payaccounts', 'wallet'], ['partners', 'users'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['journal', 'layers'], ['vatreturn', 'clipboard'], ['team', 'users'], ['access', 'shield']],
     operator: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues','wallet'], ['access', 'shield']],
     salesman: [['dashboard', 'home'], ['orders', 'clipboard'], ['customers', 'store'], ['products', 'box'], ['payments', 'wallet'], ['access', 'shield']],
     delivery: [['dashboard', 'home'], ['deliveries', 'truck'], ['dues','wallet'], ['payments', 'wallet'], ['access', 'shield']]
@@ -20,7 +20,7 @@
     ['nav_g_stock', ['products', 'stock', 'suppliers', 'purchases']],
     ['nav_g_money', ['payments', 'dues', 'payaccounts', 'partners']],
     ['nav_g_employees', ['employees', 'team']],
-    ['nav_g_accounts', ['monthly', 'accounts', 'journal']],
+    ['nav_g_accounts', ['monthly', 'accounts', 'vatreturn', 'journal']],
     ['nav_g_setup', ['reports', 'imports']]
   ];
 
@@ -310,11 +310,11 @@
         rowMenu: { id: null, x: 0, y: 0 },
 
         loginForm: { phone: '', password: '' }, loginError: '',
-        ordExp: {}, ordMenu: {}, filtersOpen: false, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', pendingNav: null, stkShowEmpty: false, movView: null, navClosed: (() => { try { const v = JSON.parse(localStorage.getItem('dealerApp.navClosed') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(), osForm: { date: '', rows: {} }, osQ: '', initForm: {}, adjForm: {}, adjBatchId: '',
+        ordExp: {}, ordMenu: {}, dxSel: null, filtersOpen: false, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', pendingNav: null, stkShowEmpty: false, movView: null, navClosed: (() => { try { const v = JSON.parse(localStorage.getItem('dealerApp.navClosed') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(), osForm: { date: '', rows: {} }, osQ: '', initForm: {}, adjForm: {}, adjBatchId: '',
         dateFrom: '', dateTo: '', reportType: 'stock', reportQuery: '', payTab: 'transfers', obEdit: false, reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
         menuOpen: false,
         modal: null, // 'company' | 'owner' | 'confirm' | operational forms
-        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
+        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), vrMonth:Store.localDate().slice(0,7), vr:null, jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
         orderForm: {customerId:'',date:Store.localDate(),items:[],discount:0,discountMode:'percent',vat:0,vatMode:'percent',note:''}, orderQ:'', orderAdj:false,
         dispatchOrder:null, dispatchDriverId:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
         form: blankCompany(), editingId: null,
@@ -639,8 +639,10 @@
         saveCapital() { const f = this.capitalForm; this.guard(() => { Store.introduceCapital({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_capital_saved'); }); },
         capitalDateConfig() { return this.singleDateConfig(this.capitalForm.date, (v) => { this.capitalForm.date = v; }); },
         sortedCapital() { return (this.data.ownerCapital || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
-        openVat() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); this.vatForm = { method: r[0] ? r[0].method : '', amount: '', date: Store.localDate(), note: '' }; this.modal = 'vat'; },
-        saveVat() { const f = this.vatForm; this.guard(() => { Store.payVat({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); this.toast('ok_vat_saved'); }); },
+        loadVatReturn() { this.guard(() => { this.vr = Store.vatReturn(this.vrMonth); }); },
+        setVrMonth(v) { this.vrMonth = v; this.loadVatReturn(); },
+        openVat() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); let due = 0; try { due = Math.max(0, Store.vatReturn(Store.localDate().slice(0,7)).closing); } catch (e) { /* hint only */ } this.vatForm = { method: r[0] ? r[0].method : '', amount: due || '', date: Store.localDate(), note: '' }; this.modal = 'vat'; },
+        saveVat() { const f = this.vatForm; this.guard(() => { Store.payVat({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); if (this.page === 'vatreturn') this.loadVatReturn(); this.toast('ok_vat_saved'); }); },
         vatDateConfig() { return this.singleDateConfig(this.vatForm.date, (v) => { this.vatForm.date = v; }); },
         sortedVat() { return (this.data.vatPayments || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
         openWriteOff(c) { this.errors = {}; this.formError = ''; this.dueCustomer = c; this.woForm = { amount: Number(c.due) || 0, date: Store.localDate(), note: '' }; this.modal = 'writeoff'; },
@@ -812,7 +814,7 @@
         /** Opens "Purchase received". With an order it is that order, supplier fixed, its items preselected at the last known cost. */
         openPurchase(order) {
           this.errors={}; this.formError=''; this.purQ=''; this.purChip='all'; this.purNote=false;
-          this.purchaseForm={orderId:order?order.id:'',supplierId:order?order.supplierId:(this.data.suppliers[0]?.id||''),invoiceNo:'',date:Store.localDate(),paid:0,paidFull:false,method:'cash',chequeNo:'',chequeDate:'',note:order?(order.note||''):'',
+          this.purchaseForm={orderId:order?order.id:'',supplierId:order?order.supplierId:(this.data.suppliers[0]?.id||''),invoiceNo:'',vat:0,date:Store.localDate(),paid:0,paidFull:false,method:'cash',chequeNo:'',chequeDate:'',note:order?(order.note||''):'',
             items:order?order.items.filter(l=>this.data.products.some(p=>p.id===l.productId)).map(l=>({productId:l.productId,qty:l.qty,unitCost:this.lastCost(l.productId),expiry:''})):[]};
           this.purView=null; this.modal='purchase';
         },
@@ -852,7 +854,8 @@
           if(!confirm(this.bl('Cancel purchase order '+o.number+'? Nothing was received, so stock and accounts are not affected.','ক্রয় অর্ডার '+o.number+' বাতিল করবেন? কিছু গ্রহণ করা হয়নি, তাই স্টক ও হিসাব বদলাবে না।'))) return;
           this.guard(()=>{ Store.cancelPurchaseOrder(o.id); this.purView=null; this.closeModal(); this.refresh(); this.toast('ok_po_cancelled'); });
         },
-        purchaseTotal() { return Math.round((this.purchaseForm.items||[]).reduce((n,x)=>n+Number(x.qty||0)*Number(x.unitCost||0),0)*100)/100; },
+        purchaseGoods() { return Math.round((this.purchaseForm.items||[]).reduce((n,x)=>n+Number(x.qty||0)*Number(x.unitCost||0),0)*100)/100; },
+        purchaseTotal() { return Math.round((this.purchaseGoods()+Math.max(0,Number(this.purchaseForm.vat)||0))*100)/100; },
         purPaid() { const t=this.purchaseTotal(); return this.purchaseForm.paidFull?t:Math.max(0,Math.min(t,Number(this.purchaseForm.paid)||0)); },
         purCanSave() { const f=this.purchaseForm; return !!f.supplierId && !!String(f.invoiceNo||'').trim() && f.items.length>0 && f.items.every(x=>Number(x.qty)>0&&Number(x.unitCost)>=0&&x.unitCost!==''&&x.unitCost!==null); },
         savePurchaseForm() {
@@ -1567,6 +1570,27 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           });
         },
         sortedOrders() { return this.data.orders.slice().sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number)); },
+        /** Sales page: totals for the orders currently in view (cancelled excluded). */
+        salesSummary() {
+          const rows = this.orderRows().filter((o) => o.status !== 'cancelled');
+          const bill = (o) => Number(o.status === 'delivered' ? (o.netBill ?? o.total) : o.total) || 0;
+          const del = rows.filter((o) => o.status === 'delivered');
+          const delBill = del.reduce((a, o) => a + bill(o), 0);
+          const collected = del.reduce((a, o) => a + (Number(o.paid) || 0), 0);
+          return { count: rows.length, total: rows.reduce((a, o) => a + bill(o), 0), collected,
+            due: del.reduce((a, o) => a + this.orderDue(o), 0), open: rows.filter((o) => o.status !== 'delivered').reduce((a, o) => a + bill(o), 0),
+            pct: delBill ? Math.min(100, Math.round(collected / delBill * 100)) : 0 };
+        },
+        /** Day divider data for row i (null when the row is on the same day as the one above). */
+        dayHead(i) {
+          const rows = this.orderRows(); const o = rows[i];
+          if (!o || (i > 0 && rows[i - 1].date === o.date)) return null;
+          const day = rows.filter((x) => x.date === o.date);
+          const today = Store.localDate(), yest = Store.localDate(-1);
+          const label = o.date === today ? this.bl('Today', 'আজ') : o.date === yest ? this.bl('Yesterday', 'গতকাল') : this.date(o.date);
+          return { label, count: day.length, total: day.filter((x) => x.status !== 'cancelled').reduce((a, x) => a + (Number(x.total) || 0), 0) };
+        },
+        payPct(o) { const b = Number(o.netBill ?? o.total) || 0; return b ? Math.max(0, Math.min(100, Math.round((Number(o.paid) || 0) / b * 100))) : 100; },
         orderRows() {
           if (this.page === 'dashboard') return this.dashboardOrders();
           const q = this.query.trim().toLowerCase();
@@ -1693,7 +1717,6 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         },
         jrFilterChanged() { this.jrFilter.offset = 0; this.guard(() => this.loadJrEntries()); },
         jrPage(dir) { this.jrFilter.offset = Math.max(0, this.jrFilter.offset + dir * 50); this.guard(() => this.loadJrEntries()); },
-        rebuildJournal() { if (!window.confirm(this.t('jr_rebuild_confirm'))) return; this.guard(() => { this.jr = Store.journalRebuild(); this.loadJrTab(); this.toast('ok_jr_rebuilt'); }); },
         jrAcct(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? (this.lang === 'bn' ? a.bn : a.en) : id; },
         jrCode(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? a.code : ''; },
         jrSub(l) { if (l.a === 'CASH') return this.pmLabel(l.s); return (this.lang === 'bn' ? (l.sBn || l.sEn) : (l.sEn || l.sBn)) || ''; },
@@ -1876,6 +1899,29 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           rows.forEach((r) => { r.h = r.value ? Math.max(8, Math.round((r.value / max) * 100)) : 3; });
           return rows;
         },
+        /** Day picked on the 7-day chart (defaults to today). */
+        dxPick() {
+          const rows = this.weekSeries();
+          const r = rows.find((x) => x.iso === this.dxSel) || rows[rows.length - 1];
+          const label = r.today ? this.bl('Today', 'আজ') : r.day + ' ' + r.num;
+          return { iso: r.iso, value: r.value, label };
+        },
+        /** Shops with the highest outstanding due, with a bar relative to the largest. */
+        topDueShops() {
+          const list = this.data.customers.filter((c) => (Number(c.due) || 0) > 0).sort((a, b) => b.due - a.due).slice(0, 4);
+          const max = list.length ? Number(list[0].due) : 1;
+          return list.map((c) => Object.assign({}, c, { pct: Math.max(6, Math.round((Number(c.due) / max) * 100)) }));
+        },
+        /** Customers page helpers. */
+        visitsDueCount() { const t = Store.localDate(); return this.customerRows().filter((c) => { const v = c.routeDueDate || c.visitDueDate; return v && v <= t; }).length; },
+        custDuePct(c) { const max = Math.max(1, ...this.customerRows().map((x) => Number(x.due) || 0)); return Math.max(6, Math.round(((Number(c.due) || 0) / max) * 100)); },
+        /** Purchases page: share of a received purchase already paid. */
+        puPct(r) { return r.total ? Math.max(0, Math.min(100, Math.round(((Number(r.paid) || 0) / r.total) * 100))) : 100; },
+        /** Stock page: counts of low / out products, and how full a product is against its reorder level. */
+        stockAlerts() { const ps = this.data.products; return { low: ps.filter((p) => this.stockState(p) === 'low').length, out: ps.filter((p) => this.stockState(p) === 'out').length }; },
+        stkPct(p) { const lvl = Number(p.reorderLevel) || 0; const target = lvl > 0 ? lvl * 3 : Math.max(Number(p.stock) || 0, 1); return Math.max(4, Math.min(100, Math.round(((Number(p.stock) || 0) / target) * 100))); },
+        /** Suppliers page: balance bar relative to the largest balance. */
+        supDuePct(s) { const max = Math.max(1, ...this.data.suppliers.map((x) => Math.max(0, this.supplierBalance(x)))); return Math.max(6, Math.round((Math.max(0, this.supplierBalance(s)) / max) * 100)); },
         weekTotal() { return this.weekSeries().reduce((s, r) => s + r.value, 0); },
         statusMix() {
           const total = this.data.orders.length || 1;

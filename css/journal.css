@@ -9,3 +9,5 @@
 .jr-table tbody tr { cursor:default; }
 .jr-table td.r, .jr-table th.r, .ac-table td.r, .ac-table th.r { text-align:right; font-variant-numeric:tabular-nums; }
 .jr-pager { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--hr-line); }
+
+.jr-struck{text-decoration:line-through;opacity:.65}

@@ -1,0 +1,80 @@
+/* Sales (Orders) page redesign: KPI strip, calmer tiles, day groups, one primary action + overflow menu, mobile FAB.
+   Loaded after the other stylesheets. Uses theme tokens so light and dark both work. */
+
+/* ---- KPI strip ---- */
+.sx-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;padding:1rem 1.25rem 0}
+.sx-kpi{--c:var(--dx-a,#2f8fa5);position:relative;display:flex;flex-direction:column;gap:.15rem;padding:.85rem 1rem .85rem 1.15rem;border-radius:16px;background:var(--dx-surface,#fff);border:1px solid var(--dx-line,#e2e8ed);overflow:hidden}
+.sx-kpi::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
+.sx-kl{font-size:.72rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--dx-mute,#7b8b98)}
+.sx-kpi b{font-size:1.5rem;line-height:1.15;font-weight:800;color:var(--dx-ink,#1b2a35);font-variant-numeric:tabular-nums}
+.sx-kpi small{font-size:.74rem;font-weight:600;color:var(--dx-mute,#7b8b98)}
+.sx-k-paid{--c:#16a34a}.sx-k-due{--c:#e11d48}.sx-k-open{--c:#d97706}
+.sx-k-due b{color:#e11d48}.sx-k-paid b{color:#15803d}
+html[data-theme="dark"] .sx-k-due b{color:#f0a0b0}html[data-theme="dark"] .sx-k-paid b{color:#98e1b3}
+
+/* ---- status tiles: slimmer, 5 columns (was 6 for 5 tiles) ---- */
+.ox-tiles{grid-template-columns:repeat(5,minmax(0,1fr));padding-top:.75rem;gap:.5rem}
+.ox-tile{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.1rem .5rem;padding:.55rem .8rem;border-radius:12px;border-width:1px}
+.ox-tl{flex:1 1 100%}.ox-tn{font-size:1.15rem}.ox-ta{font-size:.72rem}
+.ox-tile.ox-on{border-width:1.5px}
+
+/* ---- day groups ---- */
+.ox-list{gap:0;padding-top:.6rem}
+.sx-wrap{display:block;margin-bottom:.55rem}
+.sx-day{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;padding:.9rem .25rem .45rem;margin-top:.2rem}
+.sx-wrap:first-of-type .sx-day{padding-top:.3rem}
+.sx-day b{font-size:.82rem;font-weight:800;color:var(--dx-ink,#1b2a35)}
+.sx-day span{font-size:.74rem;font-weight:700;color:var(--dx-mute,#7b8b98)}
+
+/* ---- rows ---- */
+.ox-head,.ox-row{grid-template-columns:2.2rem 1fr 1.6fr .9fr 1.05fr 6.5rem 15.5rem}
+.ox-card{border-radius:16px}
+.ox-card:hover{box-shadow:0 10px 26px -16px rgba(15,23,42,.4)}
+.ox-row{padding:.85rem 1rem}
+.ox-tot b{font-size:1.02rem}
+.sx-bar{display:block;width:5.2rem;height:4px;border-radius:99px;margin-top:.3rem;background:rgba(148,163,184,.28);overflow:hidden;align-self:flex-end}
+.sx-bar u{display:block;height:100%;border-radius:inherit;text-decoration:none}
+.sx-bar-ok u{background:#22c55e}.sx-bar-due u{background:#f59e0b}
+
+/* ---- actions: primary + soft + overflow ---- */
+.ox-actions{position:relative;flex-wrap:wrap;align-items:center;gap:.4rem}
+.sx-more{position:relative}
+.sx-dots{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--dx-line,#e2e8ed);background:var(--dx-surface,#fff);color:var(--dx-ink-2,#46586a);cursor:pointer;transition:.15s}
+.sx-dots:hover,.sx-dots.on{background:var(--dx-surface-2,#f0f4f7);border-color:var(--dx-line-strong,#c9d3db)}
+.sx-dots .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round}
+.sx-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:11.5rem;padding:.35rem;border-radius:14px;background:var(--dx-surface,#fff);border:1px solid var(--dx-line-strong,#c9d3db);box-shadow:0 18px 40px -14px rgba(15,23,42,.35);display:flex;flex-direction:column;gap:.1rem}
+.sx-menu button{min-height:40px;padding:0 .8rem;text-align:left;border:0;border-radius:10px;background:transparent;font-weight:700;font-size:.86rem;color:var(--dx-ink,#1b2a35);cursor:pointer}
+.sx-menu button:hover{background:var(--dx-surface-2,#f0f4f7)}
+
+/* ---- item detail ---- */
+.ox-detail{padding-left:1.25rem}
+.ox-it th{border-radius:0}
+
+/* ---- floating New order (mobile) ---- */
+.sx-fab{display:none}
+@media (max-width:860px){
+  .sx-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:.8rem .8rem 0;gap:.5rem}
+  .sx-kpi{padding:.65rem .8rem .65rem .95rem;border-radius:14px}.sx-kpi b{font-size:1.2rem}
+  .ox-tile{flex:0 0 8.6rem}
+  .sx-day{padding:.75rem .15rem .35rem}
+  .ox-row{grid-template-columns:2rem 1fr auto;grid-template-areas:"sl no tot" "shop shop shop" "items st st" "act act act"}
+  .ox-actions{justify-content:flex-end}.ox-actions .btn-primary,.ox-actions .btn-soft{flex:1;min-height:42px}
+  .sx-dots{width:42px;height:42px}
+  .sx-menu{right:0;left:auto;bottom:calc(100% + 6px);top:auto}
+  .sx-fab{display:inline-flex;align-items:center;gap:.5rem;position:fixed;right:1rem;bottom:calc(env(safe-area-inset-bottom,0px) + 78px);z-index:40;min-height:52px;padding:0 1.15rem;border:0;border-radius:999px;background:linear-gradient(135deg,#1aa79a,#0f7c72);color:#fff;font-weight:800;font-size:.95rem;box-shadow:0 14px 28px -10px rgba(15,124,114,.8)}
+  .sx-fab[x-cloak]{display:none}
+  .sx-fab .ic{width:20px;height:20px;stroke-width:2.6}
+  .ox-list{padding-bottom:5.5rem}
+}
+@media print{.sx-kpis,.sx-fab,.sx-more{display:none}}
+
+/* ---- New order dialog polish ---- */
+.oq-row{border-radius:14px;transition:background .15s,border-color .15s}
+.oq-row.oq-on{background:color-mix(in srgb,var(--dx-a,#2f8fa5) 9%,transparent);border-color:var(--dx-a,#2f8fa5)}
+.oq-add{min-height:38px;padding:0 1rem;border-radius:999px;font-weight:800}
+.oq-step button{min-width:40px;min-height:40px}
+.oq-foot{position:sticky;bottom:0;background:var(--dx-surface,#fff);box-shadow:0 -12px 24px -18px rgba(15,23,42,.35)}
+.oq-tot{font-size:1.45rem;font-weight:800}
+.oq-save{min-height:52px;font-size:1rem;border-radius:14px;width:100%}
+
+@media (max-width:860px){.sx-kpis>.sx-kpi:last-child:nth-child(odd){grid-column:1/-1}}
