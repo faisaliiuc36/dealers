@@ -137,8 +137,8 @@
     mine('supplierPayments').forEach((p) => money('sp:' + p.id, p.date, 'supplier_payment', 'Supplier payment', p.amount, p.method, 'AP', p.supplierId, { type: 'supplier', id: p.supplierId }, false));
     mine('supplierRefunds').forEach((p) => money('spr:' + p.id, p.date, 'supplier_refund', 'Refund from supplier', p.amount, p.method, 'AP', p.supplierId, { type: 'supplier', id: p.supplierId }, true));
     mine('stockAdjustments').forEach((x) => {
-      const v = num(x.amount);
-      if (x.kind === 'return') post('sadj:' + x.id, x.date, 'supplier_return', 'Return to supplier ' + (x.batchNo || ''), [['AP', x.supplierId, v, 0], ['INV', '', 0, v]], { type: 'supplier', id: x.supplierId });
+      const v = num(x.amount), vt = r2(num(x.vat));   // vt = input VAT the supplier credits back with the goods
+      if (x.kind === 'return') post('sadj:' + x.id, x.date, 'supplier_return', 'Return to supplier ' + (x.batchNo || ''), [['AP', x.supplierId, v + vt, 0], ['INV', '', 0, v]].concat(vt ? [['VATIN', '', 0, vt]] : []), { type: 'supplier', id: x.supplierId });
       else post('sadj:' + x.id, x.date, 'wastage', 'Wastage ' + (x.batchNo || ''), [['WASTE', '', v, 0], ['INV', '', 0, v]]);
     });
 
@@ -318,7 +318,7 @@
     const salesRows = [], purchaseRows = [];
     here.forEach((e) => {
       if (of(e, 'sale')) { const base = line(e, 'SALES', 'cr') - line(e, 'DISC', 'dr'), vat = line(e, 'VAT', 'cr'); if (r2(base) || r2(vat)) salesRows.push({ date: e.date, ref: e.ref, memo: e.memo, base: r2(base), vat: r2(vat), reversal: e.kind === 'reversal', seq: e.seq || 0 }); }
-      if (of(e, 'purchase')) { const base = line(e, 'INV', 'dr'), vat = line(e, 'VATIN', 'dr'); if (r2(base) || r2(vat)) purchaseRows.push({ date: e.date, ref: e.ref, memo: e.memo, base: r2(base), vat: r2(vat), reversal: e.kind === 'reversal', seq: e.seq || 0 }); }
+      if (of(e, 'purchase') || of(e, 'supplier_return')) { const base = line(e, 'INV', 'dr'), vat = line(e, 'VATIN', 'dr'); if (r2(base) || r2(vat)) purchaseRows.push({ date: e.date, ref: e.ref, memo: e.memo, base: r2(base), vat: r2(vat), reversal: e.kind === 'reversal', seq: e.seq || 0 }); }
     });
     const byDate = (a, b) => a.date.localeCompare(b.date) || a.seq - b.seq;
     salesRows.sort(byDate); purchaseRows.sort(byDate);

@@ -1,5 +1,5 @@
 /* Offline support. Bump CACHE when you deploy changed files. */
-const CACHE = 'dealer-app-v70';
+const CACHE = 'dealer-app-v85';
 const SHELL = [
   './', './index.html', './css/app.css', './css/dashboard-polish.css', './css/rep-compact.css', './css/order-quick.css', './css/orders-ui.css', './css/settlement.css', './css/stock.css', './css/hr.css', './css/journal.css', './css/theme-dark-auto.css', './css/theme-dash.css', './css/purchase-ui.css', './css/ux-fixes.css', './css/more-menu.css', './css/dashboard-compact.css', './css/reports-ui.css', './css/accounts-ui.css', './css/sales-ui.css', './css/dashboard-ui.css', './css/lists-ui.css', './css/stock-sup-ui.css',
   './js/journal.js', './js/store.js', './js/i18n.js', './js/pwa.js', './js/app.js',

@@ -31,6 +31,19 @@
     const id = str.slice(i + 1);
     return (accts || (db && db.paymentAccounts) || []).some((a) => a.id === id && a.method === type);
   }
+  /** A switched-off ("retired") payment account stays in old records but cannot be chosen for a NEW entry. Plain types and live accounts pass. */
+  function isRetired(d, cid, method) {
+    const s = String(method == null ? '' : method), i = s.indexOf(':'); if (i < 0) return false;
+    const a = ((d && d.paymentAccounts) || []).find((x) => x.companyId === cid && x.id === s.slice(i + 1));
+    return !!a && a.active === false;
+  }
+  /** Why a pocket / method cannot be used for a new entry ('' = fine). */
+  function pocketProblem(d, cid, method) { return !cashPockets(d, cid).includes(method) ? 'err_required' : isRetired(d, cid, method) ? 'err_account_retired' : ''; }
+  /** Why a method cannot be used for a NEW payroll payment ('' = fine): unknown / another company's account, a switched-off account, or a pocket the company does not hold. */
+  function payMethodProblem(d, cid, method) {
+    if (!isMethod(method, (d.paymentAccounts || []).filter((a) => a.companyId === cid))) return 'err_required';
+    return isRetired(d, cid, method) ? 'err_account_retired' : pocketProblem(d, cid, method);
+  }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
   const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
   const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'journal'];
@@ -136,16 +149,22 @@
   }
   /* ------------------------------------------------------- warehouse wastage & supplier returns (both take stock out of one batch) */
   function adjustBatch(d, input, kind) {
+    input = input || {};
     const u = currentUserRaw(); if (!u || !u.companyId) throw new StoreError('forbidden');
+    if (!input.batchId) throw new StoreError('validation', { batchId: 'err_required' });
     const cid = u.companyId, b = d.batches.find((x) => x.id === input.batchId && x.companyId === cid);
     if (!b) throw new StoreError('not_found');
     const errors = {}, note = text(input.note, 300), today = localDate();
-    let qty = Number(input.qty), cause = '', supplierId = '', purchaseId = '';
-    if (!Number.isFinite(qty) || qty <= 0) errors.qty = 'err_required';
+    let qty = Number(input.qty), cause = '', supplierId = '', purchaseId = '', purRow = null;
+    if (!Number.isFinite(qty) || r3(qty) <= 0) errors.qty = 'err_required';   // a quantity that rounds to 0 is refused
     else if (qty > b.remaining + 0.0005) errors.qty = 'err_qty_over_batch';
     else qty = Math.min(qty, b.remaining);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ? input.date : today;
-    if (date > today) errors.date = 'err_required';
+    // No date = today. A date that is filled in but broken is refused (it used to silently become today).
+    const rawDate = input.date == null ? '' : String(input.date);
+    const date = rawDate === '' ? today : rawDate;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'err_required';
+    else if (date > today) errors.date = 'err_date_future';
+    else if (date < String(b.date || '')) errors.date = 'err_date_before_batch';   // cannot take stock out before it arrived
     if (kind === 'wastage') {
       cause = text(input.cause, 40);
       if (!WASTAGE_CAUSES.includes(cause)) errors.cause = 'err_required';
@@ -155,14 +174,23 @@
       const sup = pur ? d.suppliers.find((x) => x.id === pur.supplierId && x.companyId === cid) : null;
       if (!pur || !sup) throw new StoreError('return_no_supplier');
       if (input.supplierId && input.supplierId !== sup.id) throw new StoreError('return_wrong_supplier');
-      supplierId = sup.id; purchaseId = pur.id;
+      supplierId = sup.id; purchaseId = pur.id; purRow = pur;
     }
     if (Object.keys(errors).length) throw new StoreError('validation', errors);
     if (d.accountClosures.some((x) => x.companyId === cid && x.month === date.slice(0, 7))) throw new StoreError('account_closed');
     qty = r3(qty);
     b.remaining = r3(b.remaining - qty);
     syncStock(d, cid, b.productId);
-    const row = { id: uid('adj'), companyId: cid, kind, batchId: b.id, batchNo: b.batchNo, productId: b.productId, qty, unitCost: b.unitCost, amount: Math.round(qty * b.unitCost * 100) / 100,
+    const amount = Math.round(qty * b.unitCost * 100) / 100;
+    /* Return to supplier: the supplier also credits the input VAT that was on the invoice, in the same share as the goods returned (the last piece takes the rounding rest). */
+    let vat = 0;
+    if (kind === 'return' && purRow && Number(purRow.vat) > 0) {
+      const goodsP = Math.round((Number(purRow.total) - Number(purRow.vat)) * 100) / 100, vatP = Math.round(Number(purRow.vat) * 100) / 100;
+      const prev = d.stockAdjustments.filter((x) => x.companyId === cid && x.kind === 'return' && x.purchaseId === purRow.id);
+      const prevGoods = prev.reduce((n, x) => n + (Number(x.amount) || 0), 0), prevVat = Math.round(prev.reduce((n, x) => n + (Number(x.vat) || 0), 0) * 100) / 100, left = Math.max(0, Math.round((vatP - prevVat) * 100) / 100);
+      if (goodsP > 0) vat = prevGoods + amount >= goodsP - 0.005 ? left : Math.min(left, Math.round(vatP * amount / goodsP * 100) / 100);
+    }
+    const row = { id: uid('adj'), companyId: cid, kind, batchId: b.id, batchNo: b.batchNo, productId: b.productId, qty, unitCost: b.unitCost, amount, vat,
       date, cause, note, supplierId, purchaseId, createdBy: u.id, createdAt: new Date().toISOString() };
     d.stockAdjustments.push(row);
     return row;
@@ -328,7 +356,8 @@
   function applyReconcile(d, u, o, input) {
     const num=(v,def)=>{ const n=Number(v===undefined||v===null||v===''?def:v); return Number.isFinite(n)?n:0; };
     input = input || {};
-    if (input.paid && Number(input.paid) > 0 && input.method && !isMethod(input.method)) throw new StoreError('validation');
+    const ownAccts = (d.paymentAccounts || []).filter((a) => a.companyId === u.companyId);   // only THIS company's payment accounts count
+    if (input.paid && Number(input.paid) > 0 && input.method && (!isMethod(input.method, ownAccts) || (isRetired(d, u.companyId, input.method) && !(input.keepMethods || []).includes(input.method)))) throw new StoreError('validation', { method: isMethod(input.method, ownAccts) ? 'err_account_retired' : 'err_required' });
     const cid = u.companyId;
     let returned=0, wastage=0, short=0, soldValue=0;
     const lines=o.items.map((it,i)=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===cid); const v=(input.lines||[])[i]||{};
@@ -355,13 +384,13 @@
     const customer=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!customer) throw new StoreError('validation');
     customer.due=Math.round(Math.max(0,(Number(customer.due)||0)+net-paid)*100)/100;
     o.items=lines; o.goodReturnValue=returned; o.wastageValue=wastage; o.undeliveredValue=short; o.netBill=net; o.paid=(Number(o.paid)||0)+paid; o.status='delivered'; o.reconciledAt=new Date().toISOString(); o.reconciledBy=u.id;
-    return { net, paid, returned, wastage, short, soldValue, method: isMethod(input.method)?input.method:'cash' };
+    return { net, paid, returned, wastage, short, soldValue, method: isMethod(input.method, ownAccts)?input.method:'cash' };
   }
 
   /* ---- Delivery settlement: shared by "save" and "edit" -------------------------------------------------
      applySettlementBody applies one settlement's numbers (orders + old-sale return / wastage) and fills `st`.
      reverseSettlement undoes everything a saved settlement did, so an edit = reverse the old one, then apply the new numbers. */
-  function applySettlementBody(d, u, driver, date, input, st) {
+  function applySettlementBody(d, u, driver, date, input, st, keepMethods) {
     const cid=u.companyId, num=(v,def)=>{ const n=Number(v===undefined||v===null||v===''?def:v); return Number.isFinite(n)?n:0; }, money=(n)=>Math.round(n*100)/100;
     const orderIn=Array.isArray(input.orders)?input.orders:[], adjIn=Array.isArray(input.adjustments)?input.adjustments:[];
     if(!orderIn.length && !adjIn.length) throw new StoreError('validation',{items:'err_required'});
@@ -371,7 +400,7 @@
     orderIn.forEach(oi=>{
       const o=d.orders.find(x=>x.id===oi.orderId&&x.companyId===cid&&x.deliveryManId===driver.id&&x.status==='out_for_delivery'); if(!o) throw new StoreError('validation');
       const c=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!c) throw new StoreError('validation'); touch(c);
-      const r=applyReconcile(d,u,o,oi);
+      const r=applyReconcile(d,u,o,Object.assign({},oi,{keepMethods:keepMethods||[]}));   // keepMethods is set only when the owner edits an old settlement: an account it already used keeps working
       if(r.paid>0){ d.payments.push({id:uid('pay'),companyId:cid,orderId:o.id,customerId:o.customerId,method:r.method,amount:r.paid,date,collectedBy:driver.id,recordedBy:u.id,settlementId:st.id,note:'Delivery settlement '+st.number}); T.byMethod[r.method]=money((T.byMethod[r.method]||0)+r.paid); }
       st.orders.push({orderId:o.id,number:o.number,customerId:o.customerId,orderTotal:Number(o.total)||0,soldValue:r.soldValue,returnValue:r.returned,wastageValue:r.wastage,undeliveredValue:r.short,netBill:r.net,paid:r.paid,method:r.paid>0?r.method:'',due:money(r.net-r.paid)});
       T.orderCount++; T.orderTotal+=Number(o.total)||0; T.soldValue+=r.soldValue; T.returnValue+=r.returned; T.wastageValue+=r.wastage; T.undeliveredValue+=r.short; T.netBill+=r.net; T.collected+=r.paid;
@@ -404,6 +433,9 @@
     (st.orders||[]).forEach(so=>{
       const o=d.orders.find(x=>x.id===so.orderId&&x.companyId===cid);
       if(!o||o.status!=='delivered'||o.deliveryManId!==st.deliveryManId) throw new StoreError('settlement_locked');
+      /* A Return / Damage recorded on the order after the settlement already moved stock, the bill and the shop's due (and maybe paid a refund).
+         Undoing the settlement from its saved numbers would lose that, so such a settlement cannot be edited. */
+      if(Array.isArray(o.adjustments)&&o.adjustments.length) throw new StoreError('settlement_locked');
       if(closed(o.date)) throw new StoreError('settlement_closed');
       const c=d.customers.find(x=>x.id===o.customerId&&x.companyId===cid); if(!c) throw new StoreError('settlement_locked');
       o.items=o.items.map(it=>{
@@ -436,21 +468,31 @@
   /** Builds one order object (not saved) from form input: lines, discount, VAT, total. Shared by createOrder and directSell. */
   function makeOrder(d, u, input, customer) {
     const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+    if(date>localDate()) throw new StoreError('date_future');   // an order cannot be dated after today
     const items=(input.items||[]).map(it=>{
       const p=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId);
-      const qty=Number(it.qty), price=Number(it.price);
+      const qty=r3(Number(it.qty));
+      /* The price is always taken from the product's price list on the order date; a price sent by the browser is ignored. */
+      const hist=(p&&p.priceHistory||[]).filter(x=>x.effectiveDate<=date && Number.isFinite(Number(x.price))).sort((a,b)=>b.effectiveDate.localeCompare(a.effectiveDate));
+      const price=p?Number(hist[0]?hist[0].price:p.price):NaN;
       if(!p || !Number.isFinite(qty)||qty<=0||!Number.isFinite(price)||price<0) throw new StoreError('validation',{items:'err_required'});
       return {productId:p.id,qty,price};
     }).filter(x=>x.qty>0);
     if(!items.length) throw new StoreError('validation',{items:'err_required'});
-    const subtotal=items.reduce((n,x)=>n+x.qty*x.price,0);
+    const r2=(n)=>Math.round((Number(n)||0)*100)/100;
+    const subtotal=r2(items.reduce((n,x)=>n+x.qty*x.price,0));
     const pct=(v)=>Math.max(0,Math.min(100,Number(v)||0));
     const discountMode=input.discountMode==='amount'?'amount':'percent', vatMode=input.vatMode==='amount'?'amount':'percent';
-    const discount=discountMode==='amount'?Math.max(0,Math.min(subtotal,Number(input.discount)||0)):subtotal*pct(input.discount)/100;
-    const taxable=Math.max(0,subtotal-discount);
-    const vat=vatMode==='amount'?Math.max(0,Number(input.vat)||0):taxable*pct(input.vat)/100;
-    const total=Math.max(0,taxable+vat);
-    const order={id:uid('o'),companyId:u.companyId,number:(findCompany(d,u.companyId).code||'INV')+'-'+Date.now().toString().slice(-8),date,customerId:customer.id,salesmanId:u.role==='salesman'?u.id:(customer.salesmanId||u.id),deliveryManId:null,status:'pending',items,subtotal,discount,discountMode,vat,vatMode,total,note:text(input.note,500),createdAt:new Date().toISOString()};
+    const discount=discountMode==='amount'?r2(Math.max(0,Math.min(subtotal,Number(input.discount)||0))):r2(subtotal*pct(input.discount)/100);
+    const taxable=r2(Math.max(0,subtotal-discount));
+    const vat=vatMode==='amount'?r2(Math.max(0,Number(input.vat)||0)):r2(taxable*pct(input.vat)/100);
+    const total=r2(Math.max(0,taxable+vat));
+    /* Order numbers use the last 8 digits of the clock, which repeat every ~28 hours: make sure the number is not already taken. */
+    const code=findCompany(d,u.companyId).code||'INV'; let stamp=Date.now(), number=code+'-'+String(stamp).slice(-8);
+    while(d.orders.some(x=>x.companyId===u.companyId&&x.number===number)) { stamp+=1; number=code+'-'+String(stamp).slice(-8); }
+    const order={id:uid('o'),companyId:u.companyId,number,date,customerId:customer.id,salesmanId:u.role==='salesman'?u.id:(customer.salesmanId||u.id),deliveryManId:null,status:'pending',items,subtotal,discount,discountMode,vat,vatMode,total,note:text(input.note,500),createdAt:new Date().toISOString()};
+    if(discountMode==='percent') order.discountRate=pct(input.discount);
+    if(vatMode==='percent') order.vatRate=pct(input.vat);
     assertOpenMonth(d,u.companyId,date);
     return order;
   }
@@ -498,7 +540,8 @@
     const ok = upTo || (() => true), s = d.suppliers.find((x) => x.id === supplierId && x.companyId === cid);
     const mine = (t, f) => (d[t] || []).filter((x) => x.companyId === cid && x.supplierId === supplierId && ok(x) && (!f || f(x))).reduce((n, x) => n + (Number(x.amount) || 0), 0);
     const bought = (d.purchases || []).filter((x) => x.companyId === cid && x.supplierId === supplierId && ok(x)).reduce((n, x) => n + (Number(x.total) || 0), 0);
-    return (s && ok({ date: String(s.createdAt || '').slice(0, 10) }) ? Number(s.openingDue) || 0 : 0) + bought - mine('supplierPayments') - mine('stockAdjustments', (x) => x.kind === 'return') + mine('supplierRefunds');
+    const returned = (d.stockAdjustments || []).filter((x) => x.companyId === cid && x.supplierId === supplierId && x.kind === 'return' && ok(x)).reduce((n, x) => n + (Number(x.amount) || 0) + (Number(x.vat) || 0), 0);   // goods + the VAT the supplier credits
+    return (s && ok({ date: String(s.createdAt || '').slice(0, 10) }) ? Number(s.openingDue) || 0 : 0) + bought - mine('supplierPayments') - returned + mine('supplierRefunds');
   }
 
   /** A month closed in Accounts accepts no new or changed entries. */
@@ -506,6 +549,28 @@
     const m = String(date || '').slice(0, 7);
     if (m && d.accountClosures.some((x) => x.companyId === cid && x.month === m)) throw new StoreError('account_closed');
   }
+
+  /** Stock entries (opening stock, added batches) are posted to the ledger on their date: never in the future, never in a closed month. */
+  function assertStockDate(d, cid, date, field) {
+    if (date > localDate()) throw new StoreError('validation', { [field || 'date']: 'err_date_future' });
+    assertOpenMonth(d, cid, date);
+  }
+  const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  /** Same date rules as entryDate, but returns the problem as a field message so it can be shown with the other field errors (empty = today). */
+  function dateProblem(raw) {
+    const today = localDate(), v = raw == null ? '' : String(raw), date = v === '' ? today : v;
+    return { date, err: !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'err_required' : date > today ? 'err_date_future' : '' };
+  }
+  /** The date of a payment / refund entry: empty = today; a filled-in broken date, a future date and a closed month are all refused. */
+  function entryDate(d, cid, raw) {
+    const today = localDate(), v = raw == null ? '' : String(raw), date = v === '' ? today : v;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new StoreError('validation', { date: 'err_required' });
+    if (date > today) throw new StoreError('validation', { date: 'err_date_future' });
+    assertOpenMonth(d, cid, date);
+    return date;
+  }
+  /** Money amount rounded to the paisa; NaN when it is not a number or rounds to zero or less. */
+  const paisa = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n > 0 ? n : NaN; };
 
   /** Costing and revenue rules used by BOTH the reports and the journal, so a figure is defined in exactly one place.
       Revenue of a delivered order = accepted quantities x price, order discount scaled to that, VAT = the rest of the bill.
@@ -611,7 +676,7 @@
     // Each supplier on its own: a debit balance is a payable (liability), a credit balance (paid in full, then returned goods) is money they owe us = an asset.
     const supBal = mine('suppliers').map((s) => supplierBalanceOf(d, cid, s.id, upTo));
     const payables = sum(supBal, (b) => Math.max(0, b)), supplierReceivables = sum(supBal, (b) => Math.max(0, -b));
-    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatNet = cum.vat - sum(purchases.filter(upTo), (x) => x.vat) - sum(mine('vatPayments').filter(upTo), (x) => x.amount), vatPayable = Math.max(0, vatNet), vatRecoverable = Math.max(0, -vatNet);   // VAT collected from customers is owed to the government until paid
+    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatNet = cum.vat - sum(purchases.filter(upTo), (x) => x.vat) + sum(adjs.filter((x) => x.kind === 'return' && upTo(x)), (x) => x.vat) - sum(mine('vatPayments').filter(upTo), (x) => x.amount), vatPayable = Math.max(0, vatNet), vatRecoverable = Math.max(0, -vatNet);   // VAT collected from customers is owed to the government until paid
     const distributions = sum(mine('partnerDistributions').filter(upTo), (x) => x.amount);   // profit paid out to partners reduces equity
     const drawings = sum(mine('ownerWithdrawals').filter(upTo), (x) => x.amount);   // owner withdrawals: not an expense, reduces owner's equity
     /* Owner's capital from recorded items only: what the business started with + what the owner later put in. */
@@ -748,8 +813,8 @@
     products: ['id', 'companyId', 'sku', 'nameEn', 'nameBn', 'unit', 'price', 'stock', 'reorderLevel', 'priceHistory'],
     batches: ['id', 'companyId', 'productId', 'batchNo', 'date', 'source', 'purchaseId', 'qty', 'remaining', 'unitCost', 'expiry', 'note', 'createdAt'],
     customers: ['id', 'companyId', 'shopEn', 'shopBn', 'contact', 'phone', 'area', 'areaBn', 'salesmanId', 'openingDue', 'due', 'routeDueDate', 'createdAt', 'walkIn'],
-    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total', 'subtotal', 'discount', 'discountMode', 'vat', 'vatMode', 'netBill', 'paid', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'note', 'direct', 'adjustments', 'assignedAt', 'assignedDate', 'reconciledAt', 'reconciledBy', 'createdAt'],
-    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund'],
+    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total', 'subtotal', 'discount', 'discountMode', 'vat', 'vatMode', 'netBill', 'paid', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'note', 'direct', 'adjustments', 'assignedAt', 'assignedDate', 'reconciledAt', 'reconciledBy', 'createdAt', 'discountRate', 'vatRate', 'editedAt', 'editedBy', 'editCount', 'cancelledAt', 'cancelledBy', 'cancelReason'],
+    payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund', 'note'],
     settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
     purchases: ['id','companyId','number','invoiceNo','orderId','supplierId','productId','qty','unitCost','vat','total','paid','due','date','note','createdBy','batchId','batchNo','items'],
@@ -773,10 +838,10 @@
     badDebts: ['id','companyId','customerId','amount','date','note','createdBy'],
     supplierRefunds: ['id','companyId','supplierId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
     journal: ['id','companyId','seq','ref','date','kind','of','memo','lines','party','postedAt','postedBy','rev','reverses','reason','adjustment','unbalanced','restated','legacy','changedAt'],
-    stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','date','cause','note','supplierId','purchaseId','createdBy','createdAt']
+    stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','vat','date','cause','note','supplierId','purchaseId','createdBy','createdAt']
   };
   /** Whitelists keys and coerces each value to a safe primitive. */
-  const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'seq', 'rev', 'unbalanced'];
+  const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'discountRate', 'vatRate', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'seq', 'rev', 'unbalanced'];
   function pick(row, keys) {
     const out = {};
     keys.forEach((k) => {
@@ -876,6 +941,7 @@
       if (!(isAmount(p.amount) || (p.refund === true && typeof p.amount === 'number' && Number.isFinite(p.amount) && p.amount < 0)) || !isMethod(p.method, tables.paymentAccounts) || !customers.has(p.customerId) || !users.has(p.collectedBy)) bad('imp_records');
       if (p.orderId !== null && !orders.has(p.orderId)) bad('imp_records');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '')) bad('imp_records');
+      p.note = text(p.note, 300);
     });
     const JA = global.DealerJournal ? global.DealerJournal.ACCOUNTS : {};
     tables.journal.forEach((e) => {   // a restored ledger must still be a valid, balanced ledger
@@ -911,8 +977,20 @@
     tables.supplierRefunds.forEach(p => {
       if(!suppliers.has(p.supplierId)||!isAmount(p.amount)||p.amount<=0||!isMethod(p.method, tables.paymentAccounts)||!/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')) bad('imp_records');
     });
+    /* payroll: a restored file must not bring in pay rows that point to nobody, use an unknown account or do not add up */
+    const emps = idSet('employees'), dateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+    tables.employees.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.baseSalary) || !isMethod(x.paymentMethod, tables.paymentAccounts)) bad('imp_records'); });
+    tables.salaryAdvances.forEach((x) => { if (!emps.has(x.employeeId) || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date) || !isMethod(x.method, tables.paymentAccounts)) bad('imp_records'); x.note = text(x.note, 500); });
+    const paidMonths = new Set();
+    tables.salaryPayouts.forEach((x) => {
+      const key = x.employeeId + '|' + x.month;
+      x.customDeductions = (Array.isArray(x.customDeductions) ? x.customDeductions : []).filter((c) => c && typeof c === 'object').map((c) => ({ reason: text(c.reason, 120), amount: c.amount }));
+      if (!emps.has(x.employeeId) || !/^\d{4}-\d{2}$/.test(x.month || '') || paidMonths.has(key) || (x.date && !dateOk(x.date)) || !isMethod(x.method, tables.paymentAccounts)
+        || ![x.baseSalary, x.advanceDeduction, x.netPayable].every(isAmount) || x.customDeductions.some((c) => !isAmount(c.amount))
+        || Math.abs(x.baseSalary - x.advanceDeduction - x.customDeductions.reduce((n, c) => n + c.amount, 0) - x.netPayable) > 0.01) bad('imp_records');
+      paidMonths.add(key); x.note = text(x.note, 500);
+    });
     tables.paymentAccounts.forEach((a) => { if (!ACCOUNT_TYPES.includes(a.method) || !text(a.name, 80)) bad('imp_records'); a.active = a.active !== false; a.number = text(a.number, 40); });
-    const dateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
     tables.partners.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.share) || x.share > 100) bad('imp_records'); x.active = x.active !== false; });
     tables.accountTransfers.forEach((x) => { if (!isMethod(x.fromMethod, tables.paymentAccounts) || !isMethod(x.toMethod, tables.paymentAccounts) || x.fromMethod === x.toMethod || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
     tables.vatPayments.forEach((x) => { if (!isMethod(x.method, tables.paymentAccounts) || !isAmount(x.amount) || x.amount <= 0 || !dateOk(x.date)) bad('imp_records'); });
@@ -922,8 +1000,9 @@
     tables.partnerDistributions.forEach((x) => { if (!tables.partners.some((q) => q.id === x.partnerId) || !isAmount(x.amount) || x.amount <= 0 || !isMethod(x.method, tables.paymentAccounts) || !dateOk(x.date)) bad('imp_records'); });
     const batchIds = idSet('batches');
     tables.stockAdjustments.forEach((a) => {
-      if (!['wastage', 'return'].includes(a.kind) || !batchIds.has(a.batchId) || !products.has(a.productId) || !isAmount(a.qty) || a.qty <= 0 || !isAmount(a.unitCost) || !isAmount(a.amount) || !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) bad('imp_records');
+      if (!['wastage', 'return'].includes(a.kind) || !batchIds.has(a.batchId) || !products.has(a.productId) || !isAmount(a.qty) || a.qty <= 0 || !isAmount(a.unitCost) || !isAmount(a.amount) || !isAmount(a.vat || 0) || !/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) bad('imp_records');
       if (a.kind === 'return' && (!suppliers.has(a.supplierId))) bad('imp_records');
+      a.vat = a.kind === 'return' ? (Number(a.vat) || 0) : 0;
       a.cause = a.kind === 'wastage' && WASTAGE_CAUSES.includes(a.cause) ? a.cause : '';
     });
     return { company, tables, exists };
@@ -991,7 +1070,7 @@
         products = [];
       }
       if (!['owner', 'operator'].includes(u.role)) users = users.filter((x) => x.id === u.id);
-      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, purchaseOrders: ['owner', 'operator'].includes(u.role) ? mine('purchaseOrders') : [], supplierPayments, employees: mine('employees'), salaryAdvances: mine('salaryAdvances'), salaryPayouts: mine('salaryPayouts'), utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [], stockAdjustments: ['owner', 'operator'].includes(u.role) ? mine('stockAdjustments') : [], supplierRefunds: mine('supplierRefunds'), paymentAccounts: mine('paymentAccounts'), accountTransfers: u.role === 'owner' ? mine('accountTransfers') : [], partners: u.role === 'owner' ? mine('partners') : [], partnerDistributions: u.role === 'owner' ? mine('partnerDistributions') : [], ownerWithdrawals: u.role === 'owner' ? mine('ownerWithdrawals') : [], ownerCapital: u.role === 'owner' ? mine('ownerCapital') : [], vatPayments: u.role === 'owner' ? mine('vatPayments') : [], badDebts: u.role === 'owner' ? mine('badDebts') : [] });
+      return clone({ users: users.map(publicUser), products, batches: ['owner', 'operator'].includes(u.role) ? mine('batches') : [], customers, orders, payments, suppliers, purchases, purchaseOrders: ['owner', 'operator'].includes(u.role) ? mine('purchaseOrders') : [], supplierPayments, employees: can('employee.manage') ? mine('employees') : [], salaryAdvances: can('employee.manage') ? mine('salaryAdvances') : [], salaryPayouts: can('employee.manage') ? mine('salaryPayouts') : [], utilityTemplates: mine('utilityTemplates'), utilityCosts: mine('utilityCosts'), fixedAssets: mine('fixedAssets'), depreciationEntries: mine('depreciationEntries'), accountClosures: mine('accountClosures'), settlements: ['owner', 'operator'].includes(u.role) ? mine('settlements') : [], stockAdjustments: ['owner', 'operator'].includes(u.role) ? mine('stockAdjustments') : [], supplierRefunds: mine('supplierRefunds'), paymentAccounts: mine('paymentAccounts'), accountTransfers: u.role === 'owner' ? mine('accountTransfers') : [], partners: u.role === 'owner' ? mine('partners') : [], partnerDistributions: u.role === 'owner' ? mine('partnerDistributions') : [], ownerWithdrawals: u.role === 'owner' ? mine('ownerWithdrawals') : [], ownerCapital: u.role === 'owner' ? mine('ownerCapital') : [], vatPayments: u.role === 'owner' ? mine('vatPayments') : [], badDebts: u.role === 'owner' ? mine('badDebts') : [] });
     },
 
     /* super admin */
@@ -1158,12 +1237,12 @@
       const u = currentUserRaw(); if (!u || !u.companyId) return [];
       const rows = [];
       db.suppliers.filter(x => x.companyId === u.companyId && x.id === supplierId).forEach(x => {
-        if (Number(x.openingDue || 0)) rows.push({ id:'opening_'+x.id, date:x.createdAt ? x.createdAt.slice(0,10) : localDate(), type:'opening', description:'Opening balance', debit:Number(x.openingDue), credit:0 });
+        if (Number(x.openingDue || 0)) rows.push({ id:'opening_'+x.id, date:x.createdAt ? x.createdAt.slice(0,10) : localDate(), type:'opening', description:'Opening balance', ref:'', method:'', debit:Number(x.openingDue), credit:0 });
       });
-      db.purchases.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'purchase', description:'Purchase '+x.number+(x.invoiceNo?' · Inv '+x.invoiceNo:''), debit:Number(x.total), credit:0 }));
-      db.supplierPayments.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'payment', description:'Payment · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:0, credit:Number(x.amount) }));
-      db.stockAdjustments.filter(x => x.companyId === u.companyId && x.kind === 'return' && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'return', description:'Return to supplier · '+x.batchNo+' × '+x.qty, debit:0, credit:Number(x.amount) }));
-      db.supplierRefunds.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'refund', description:'Refund received · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), debit:Number(x.amount), credit:0 }));
+      db.purchases.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'purchase', description:'Purchase '+x.number+(x.invoiceNo?' · Inv '+x.invoiceNo:''), ref:x.number+(x.invoiceNo?' · '+x.invoiceNo:''), method:'', debit:Number(x.total), credit:0 }));
+      db.supplierPayments.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'payment', description:'Payment · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), ref:x.chequeNo||'', method:x.method||'', debit:0, credit:Number(x.amount) }));
+      db.stockAdjustments.filter(x => x.companyId === u.companyId && x.kind === 'return' && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'return', description:'Return to supplier · '+x.batchNo+' × '+x.qty, ref:x.batchNo+' × '+x.qty, method:'', debit:0, credit:Math.round((Number(x.amount)+(Number(x.vat)||0))*100)/100 }));
+      db.supplierRefunds.filter(x => x.companyId === u.companyId && x.supplierId === supplierId).forEach(x => rows.push({ id:x.id, date:x.date, type:'refund', description:'Refund received · '+x.method+(x.chequeNo?' · '+x.chequeNo:''), ref:x.chequeNo||'', method:x.method||'', debit:Number(x.amount), credit:0 }));
       const rank={opening:0,purchase:1,payment:2,return:3,refund:4};
       rows.sort((a,b)=>a.date.localeCompare(b.date) || rank[a.type]-rank[b.type] || a.id.localeCompare(b.id));
       let balance=0; return rows.map(r => { balance += r.debit-r.credit; return Object.assign({},r,{balance}); });
@@ -1171,14 +1250,20 @@
     saveSupplier(input) {
       authorize('suppliers.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const nameEn=text(input.nameEn,120), nameBn=text(input.nameBn,120), phone=normalizePhone(input.phone);
         const errors={}; if(!nameEn) errors.nameEn='err_required';
         if(phone && !isValidPhone(phone)) errors.phone='err_phone';
-        const openingDue=Number(input.openingDue||0); if(!Number.isFinite(openingDue)||openingDue<0) errors.openingDue='err_required';
-        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        const openingDue=Math.round(Number(input.openingDue===''||input.openingDue==null?0:input.openingDue)*100)/100; if(!Number.isFinite(openingDue)||openingDue<0) errors.openingDue='err_required';
         let row=input.id ? d.suppliers.find(x=>x.id===input.id && x.companyId===u.companyId) : null;
         if(input.id && !row) throw new StoreError('not_found');
+        if(row && u.role!=='owner' && Number.isFinite(openingDue) && openingDue!==(Number(row.openingDue)||0)) throw new StoreError('forbidden');   // same rule as shops: only the owner changes an opening balance
+        // Lowering the opening balance below what was already paid / returned would leave a hidden credit.
+        else if(row && !errors.openingDue && openingDue<(Number(row.openingDue)||0) && supplierBalanceOf(d,u.companyId,row.id)+(openingDue-(Number(row.openingDue)||0))<-0.005) errors.openingDue='err_sup_opening_below_paid';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        // A new supplier's opening due is posted to the ledger today: not while this month is closed.
+        if(!row && openingDue>0) assertOpenMonth(d,u.companyId,localDate());
         const values={nameEn,nameBn:nameBn||nameEn,contact:text(input.contact,100),phone,address:text(input.address,250),addressBn:text(input.addressBn,250),openingDue};
         if(row) Object.assign(row,values); else { row=Object.assign({id:uid('sup'),companyId:u.companyId,createdAt:new Date().toISOString()},values); d.suppliers.push(row); }
         return row;
@@ -1190,19 +1275,23 @@
     createPurchaseOrder(input) {
       authorize('purchases.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===u.companyId);
         const errors={}; if(!supplier) errors.supplierId='err_required';
         const lines=[], seen=new Set();
         (Array.isArray(input.items)?input.items:[]).forEach(it=>{
-          const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=Number(it.qty);
+          it=it||{}; const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=r3(Number(it.qty));   // a quantity that rounds to zero is refused
           if(!product||!Number.isFinite(qty)||qty<=0||seen.has(product.id)){ errors.items='err_purchase_items'; return; }
-          seen.add(product.id); lines.push({ productId:product.id, qty:r3(qty), stock:r3(product.stock) });
+          seen.add(product.id); lines.push({ productId:product.id, qty, stock:r3(product.stock) });
         });
         if(!lines.length) errors.items='err_purchase_items';
-        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        const dv=input.date==null?'':String(input.date), date=dv===''?localDate():dv;   // empty = today; a broken date is refused
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date='err_required'; else if(date>localDate()) errors.date='err_date_future';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        const row={id:uid('po'),companyId:u.companyId,number:'PO-'+Date.now().toString().slice(-8),supplierId:supplier.id,date,status:'open',items:lines,note:text(input.note,500),receivedPurchaseId:null,receivedDate:'',createdBy:u.id,createdAt:new Date().toISOString()};
+        let stamp=Date.now(), number='PO-'+String(stamp).slice(-8);   // last 8 clock digits repeat: make sure the number is free
+        while(d.purchaseOrders.some(x=>x.companyId===u.companyId&&x.number===number)){ stamp+=1; number='PO-'+String(stamp).slice(-8); }
+        const row={id:uid('po'),companyId:u.companyId,number,supplierId:supplier.id,date,status:'open',items:lines,note:text(input.note,500),receivedPurchaseId:null,receivedDate:'',createdBy:u.id,createdAt:new Date().toISOString()};
         d.purchaseOrders.push(row); return row;
       });
     },
@@ -1221,6 +1310,7 @@
     createPurchase(input) {
       authorize('purchases.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         let order=null;
         if(input.orderId){
@@ -1236,30 +1326,34 @@
         else if(supplier && d.purchases.some(x=>x.companyId===u.companyId && x.supplierId===supplier.id && String(x.invoiceNo||'').toLowerCase()===invoiceNo.toLowerCase())) errors.invoiceNo='err_invoice_dup';
         const lines=[], seen=new Set();
         (Array.isArray(input.items)?input.items:[]).forEach(it=>{
-          const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=Number(it.qty), unitCost=Number(it.unitCost);
-          if(!product||!Number.isFinite(qty)||qty<=0||!Number.isFinite(unitCost)||unitCost<0||seen.has(product.id)){ errors.items='err_purchase_items'; return; }
-          seen.add(product.id); lines.push({ product, qty:r3(qty), unitCost, expiry:it.expiry });
+          it=it||{}; const product=d.products.find(x=>x.id===it.productId && x.companyId===u.companyId), qty=r3(Number(it.qty)), costBlank=it.unitCost==null||String(it.unitCost).trim()==='', unitCost=Math.round(Number(it.unitCost)*100)/100;   // quantity to 3 decimals, cost to the paisa
+          if(!product||!Number.isFinite(qty)||qty<=0||costBlank||!Number.isFinite(unitCost)||unitCost<0||seen.has(product.id)){ errors.items='err_purchase_items'; return; }
+          const expiry=it.expiry==null?'':String(it.expiry); if(expiry!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry)){ errors.items='err_purchase_items'; return; }
+          seen.add(product.id); lines.push({ product, qty, unitCost, expiry });
         });
         if(!lines.length) errors.items='err_purchase_items';
         // Unit costs are WITHOUT reclaimable VAT; input VAT is entered separately and added to the invoice total. (VAT you cannot reclaim: put it in the unit cost and leave this at 0.)
-        const goods=Math.round(lines.reduce((n,l)=>n+l.qty*l.unitCost,0)*100)/100, vat=Math.round((Number(input.vat)||0)*100)/100;
+        const goods=Math.round(lines.reduce((n,l)=>n+l.qty*l.unitCost,0)*100)/100, vat=input.vat==null||input.vat===''?0:Math.round(Number(input.vat)*100)/100;
         if(!Number.isFinite(vat)||vat<0||vat>goods+0.005) errors.vat='err_required';
-        const total=Math.round((goods+vat)*100)/100, paid=Number(input.paid||0);
-        if(input.method && !isMethod(input.method)) errors.method='err_required';
+        const total=Math.round((goods+vat)*100)/100, paid=Math.round(Number(input.paid==null||input.paid===''?0:input.paid)*100)/100;
+        if((paid>0||input.method) && !isMethod(input.method,d.paymentAccounts.filter(a=>a.companyId===u.companyId))) errors.method='err_required'; else if((paid>0||input.method) && isRetired(d,u.companyId,input.method)) errors.method='err_account_retired';   // no silent "cash"; only this company's accounts
         if(paid>0 && input.method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) { errors.chequeNo='err_required'; errors.chequeDate='err_required'; }
         if(!Number.isFinite(paid)||paid<0||paid>total+0.005) errors.paid='err_required';
-        const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        const today=localDate(), dv=input.date==null?'':String(input.date), date=dv===''?today:dv;   // empty = today; broken and future dates are refused
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date='err_required'; else if(date>today) errors.date='err_date_future';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         assertOpenMonth(d,u.companyId,date);
         const paidNow=Math.min(paid,total);
-        const purchase={id:uid('pur'),companyId:u.companyId,number:'PUR-'+Date.now().toString().slice(-8),invoiceNo,orderId:order?order.id:null,supplierId:supplier.id,productId:'',qty:0,unitCost:0,vat,total,paid:paidNow,due:Math.round((total-paidNow)*100)/100,date,note:text(input.note,500),createdBy:u.id,batchId:'',batchNo:'',items:[]};
+        let stamp=Date.now(), number='PUR-'+String(stamp).slice(-8);   // last 8 clock digits repeat: make sure the number is free
+        while(d.purchases.some(x=>x.companyId===u.companyId&&x.number===number)){ stamp+=1; number='PUR-'+String(stamp).slice(-8); }
+        const purchase={id:uid('pur'),companyId:u.companyId,number,invoiceNo,orderId:order?order.id:null,supplierId:supplier.id,productId:'',qty:0,unitCost:0,vat,total,paid:paidNow,due:Math.round((total-paidNow)*100)/100,date,note:text(input.note,500),createdBy:u.id,batchId:'',batchNo:'',items:[]};
         d.purchases.push(purchase);
         lines.forEach(l=>{
           const batch=newBatch(d,{companyId:u.companyId,productId:l.product.id,date,source:'purchase',purchaseId:purchase.id,qty:l.qty,unitCost:l.unitCost,expiry:l.expiry,note:'Invoice '+invoiceNo});
           purchase.items.push({productId:l.product.id,qty:l.qty,unitCost:l.unitCost,batchId:batch.id,batchNo:batch.batchNo});
           syncStock(d,u.companyId,l.product.id);
         });
-        if(paidNow>0) d.supplierPayments.push({id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:purchase.id,method:input.method||'cash',amount:paidNow,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:'Payment at purchase '+invoiceNo,createdBy:u.id});
+        if(paidNow>0) d.supplierPayments.push({id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:purchase.id,method:input.method,amount:paidNow,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:'Payment at purchase '+invoiceNo,createdBy:u.id});
         if(order){ order.status='received'; order.receivedPurchaseId=purchase.id; order.receivedDate=date; }
         return purchase;
       });
@@ -1267,18 +1361,20 @@
     paySupplier(input) {
       authorize('purchases.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===u.companyId);
-        const amount=Number(input.amount);
-        if(!supplier || !Number.isFinite(amount)||amount<=0) throw new StoreError('validation',{amount:'err_required'});
-        const method=isMethod(input.method)?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        const amount=paisa(input.amount);
+        if(!supplier || !Number.isFinite(amount)) throw new StoreError('validation',{amount:'err_required'});
+        const method=isMethod(input.method,d.paymentAccounts.filter(a=>a.companyId===u.companyId))?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        if(isRetired(d,u.companyId,method)) throw new StoreError('validation',{method:'err_account_retired'});
         if(method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) throw new StoreError('validation',{chequeNo:'err_required',chequeDate:'err_required'});
         const outstanding=supplierBalanceOf(d,u.companyId,supplier.id);   // same figure the ledger shows (opening + purchases - payments - returns + refunds)
-        if(amount>outstanding+0.00001) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
-        const payDate=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(); assertOpenMonth(d,u.companyId,payDate);
+        if(amount>outstanding+0.005) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
+        const payDate=entryDate(d,u.companyId,input.date);
         let remaining=amount;
-        d.purchases.filter(x=>x.companyId===u.companyId&&x.supplierId===supplier.id&&x.due>0).sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{ if(remaining<=0)return; const take=Math.min(p.due,remaining); p.due-=take; p.paid+=take; remaining-=take; });
-        const payment={id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:null,method,amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
+        d.purchases.filter(x=>x.companyId===u.companyId&&x.supplierId===supplier.id&&x.due>0).sort((a,b)=>a.date.localeCompare(b.date)).forEach(p=>{ if(remaining<=0)return; const take=Math.min(p.due,remaining); p.due=money2(p.due-take); p.paid=money2(p.paid+take); remaining=money2(remaining-take); });
+        const payment={id:uid('sp'),companyId:u.companyId,supplierId:supplier.id,purchaseId:null,method,amount,date:payDate,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
         d.supplierPayments.push(payment); return payment;
       });
     },
@@ -1294,18 +1390,18 @@
     transferMoney(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
-        const cid=u.companyId, pockets=cashPockets(d,cid), amount=Number(input.amount), errors={};
+        const cid=u.companyId, pockets=cashPockets(d,cid), amount=Math.round(Number(input.amount)*100)/100, errors={};
         const from=String(input.fromMethod||''), to=String(input.toMethod||'');
         if(!pockets.includes(from)) errors.fromMethod='err_required';
-        if(!pockets.includes(to)) errors.toMethod='err_required';
+        if(!pockets.includes(to)) errors.toMethod='err_required'; else if(isRetired(d,cid,to)) errors.toMethod='err_account_retired';   // money may still be moved OUT of a retired account, never into it
         if(!errors.fromMethod && !errors.toMethod && from===to) errors.toMethod='err_transfer_same';
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) errors.date='err_required';
+        const dp=dateProblem(input.date), date=dp.date; if(dp.err) errors.date=dp.err;
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
-        const row={id:uid('tr'),companyId:cid,fromMethod:from,toMethod:to,amount:Math.round(amount*100)/100,date,note:text(input.note,200),createdBy:u.id};
+        assertOpenMonth(d,cid,date);
+        const row={id:uid('tr'),companyId:cid,fromMethod:from,toMethod:to,amount,date,note:text(input.note,200),createdBy:u.id};
         d.accountTransfers.push(row); return row;
       });
     },
@@ -1313,14 +1409,14 @@
     withdrawMoney(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
-        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        { const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) errors.date='err_required';
+        const dp=dateProblem(input.date), date=dp.date; if(dp.err) errors.date=dp.err;
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        assertOpenMonth(d,cid,date);
         const row={id:uid('ow'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
         d.ownerWithdrawals.push(row); return row;
       });
@@ -1329,12 +1425,12 @@
     introduceCapital(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
-        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        { const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) errors.date='err_required';
+        const dp=dateProblem(input.date), date=dp.date; if(dp.err) errors.date=dp.err;
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         assertOpenMonth(d,cid,date);
         const row={id:uid('oc'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
@@ -1347,7 +1443,7 @@
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
       return transaction(d => {
         const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
-        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
+        { const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
         const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
         if(date>today) errors.date='err_required';
@@ -1459,6 +1555,7 @@
     savePartner(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, row=input.id ? d.partners.find(x=>x.id===input.id && x.companyId===cid) : null;
         if(input.id && !row) throw new StoreError('not_found');
@@ -1531,18 +1628,18 @@
     distributeProfit(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, errors={}, method=String(input.method||'');
         const list=d.partners.filter(x=>x.companyId===cid && x.active!==false && Number(x.share)>0);
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
-        if(!cashPockets(d,cid).includes(method)) errors.method='err_required';
-        if(!/^\d{4}-\d{2}$/.test(input.month||'')) errors.month='err_required';
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) errors.date='err_required';
+        { const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
+        if(!/^\d{4}-\d{2}$/.test(input.month||'')) errors.month='err_required'; else if(input.month>localDate().slice(0,7)) errors.month='err_date_future';   // profit of a month that has not happened cannot be paid out
+        const dp=dateProblem(input.date), date=dp.date; if(dp.err) errors.date=dp.err;
         if(!list.length) errors.partners='err_no_partners';
         else if(Math.abs(list.reduce((n,x)=>n+Number(x.share),0)-100)>0.01) errors.partners='err_shares_not_100';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        assertOpenMonth(d,cid,date);
         const parts=splitByShare(amount,list), runId=uid('run'), rows=[];
         list.forEach((x,i)=>{ if(parts[i]>0) rows.push({id:uid('pd'),companyId:cid,runId,partnerId:x.id,month:input.month,amount:parts[i],method,date,note:text(input.note,200),createdBy:u.id}); });
         rows.forEach(r=>d.partnerDistributions.push(r)); return rows;
@@ -1553,6 +1650,7 @@
     savePaymentAccount(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, row=input.id ? d.paymentAccounts.find(x=>x.id===input.id && x.companyId===cid) : null;
         if(input.id && !row) throw new StoreError('not_found');
@@ -1561,14 +1659,18 @@
         if(!name) errors.name='err_required';
         else if(d.paymentAccounts.some(x=>x.companyId===cid && x.method===method && x.id!==(row&&row.id) && x.name.toLowerCase()===name.toLowerCase())) errors.name='err_account_exists';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
-        const values={name,number,active:input.active!==false};
+        const values={name,number,active:input.active===undefined?(row?row.active!==false:true):input.active!==false};   // editing without an "active" value must not switch a retired account back on
         let out=row; if(row) Object.assign(row,values); else { out=Object.assign({id:uid('pa'),companyId:cid,method,createdAt:new Date().toISOString()},values); d.paymentAccounts.push(out); }
         const c=findCompany(d,cid); if(!(c.paymentMethods||[]).includes(method)) c.paymentMethods=(c.paymentMethods||[]).concat(method);
         // A brand-new account may start with money in it: stored as that account's opening balance from the chosen month.
         const ob0=!row && input.openingBalance!=null && input.openingBalance!=='' ? Math.round(Number(input.openingBalance)*100)/100 : 0;
         if(!row && input.openingBalance!=null && input.openingBalance!=='' && (!Number.isFinite(ob0)||ob0<0)) throw new StoreError('validation',{openingBalance:'err_required'});
         if(!row && ob0>0){
-          const month=/^\d{4}-\d{2}$/.test(input.openingMonth||'')?input.openingMonth:localDate().slice(0,7), key=method+':'+out.id;
+          const thisMonth=localDate().slice(0,7), om=input.openingMonth==null||input.openingMonth===''?thisMonth:String(input.openingMonth);
+          if(!/^\d{4}-\d{2}$/.test(om)) throw new StoreError('validation',{openingMonth:'err_required'});
+          if(om>thisMonth) throw new StoreError('validation',{openingMonth:'err_date_future'});
+          if(d.accountClosures.some(x=>x.companyId===cid && x.month>=om)) throw new StoreError('account_closed');   // a start balance would change a closed month
+          const month=om, key=method+':'+out.id;
           let o=d.accountOpening.find(x=>x.companyId===cid);
           if(!o){o={id:uid('aop'),companyId:cid,month,cash:{}};d.accountOpening.push(o);}
           o.cash=o.cash||{}; o.cashFrom=o.cashFrom||{}; o.cash[key]=ob0; o.cashFrom[key]=month; if(month<o.month) o.month=month;
@@ -1582,18 +1684,19 @@
     refundSupplier(input) {
       authorize('purchases.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, supplier=d.suppliers.find(x=>x.id===input.supplierId && x.companyId===cid);
-        const amount=Number(input.amount);
+        const amount=paisa(input.amount);
+        if(!input.supplierId) throw new StoreError('validation',{supplierId:'err_required'});
         if(!supplier) throw new StoreError('not_found');
-        if(!Number.isFinite(amount)||amount<=0) throw new StoreError('validation',{amount:'err_required'});
-        const method=isMethod(input.method)?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        if(!Number.isFinite(amount)) throw new StoreError('validation',{amount:'err_required'});
+        const method=isMethod(input.method,d.paymentAccounts.filter(a=>a.companyId===cid))?input.method:null; if(!method) throw new StoreError('validation',{method:'err_required'});
+        if(isRetired(d,cid,method)) throw new StoreError('validation',{method:'err_account_retired'});
         if(method==='cheque' && (!text(input.chequeNo,80)||!/^\d{4}-\d{2}-\d{2}$/.test(text(input.chequeDate,10)))) throw new StoreError('validation',{chequeNo:'err_required',chequeDate:'err_required'});
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) throw new StoreError('validation',{date:'err_required'});
-        if(d.accountClosures.some(x=>x.companyId===cid && x.month===date.slice(0,7))) throw new StoreError('account_closed');
+        const date=entryDate(d,cid,input.date);
         const receivable=-supplierBalanceOf(d,cid,supplier.id);
-        if(amount>receivable+0.00001) throw new StoreError('validation',{amount:'err_amount_exceeds_receivable'});
+        if(amount>receivable+0.005) throw new StoreError('validation',{amount:'err_amount_exceeds_receivable'});
         const row={id:uid('sr'),companyId:cid,supplierId:supplier.id,method,amount,date,chequeNo:text(input.chequeNo,80),chequeDate:text(input.chequeDate,10),reference:text(input.reference,100),note:text(input.note,300),createdBy:u.id};
         d.supplierRefunds.push(row); return row;
       });
@@ -1603,10 +1706,11 @@
     saveProduct(input) {
       authorize('products.manage');
       const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d=>{
         const row=input.id?d.products.find(x=>x.id===input.id&&x.companyId===u.companyId):null;
         if(input.id&&!row) throw new StoreError('validation');
-        const errors={}, sku=text(input.sku,60), nameEn=text(input.nameEn,120), price=Number(input.price), reorder=Number(input.reorderLevel||0);
+        const errors={}, sku=text(input.sku,60), nameEn=text(input.nameEn,120), price=input.price===''||input.price==null?NaN:money2(input.price), reorder=Number(input.reorderLevel||0);
         if(!sku) errors.sku='err_required';
         else if(d.products.some(x=>x.companyId===u.companyId&&x.id!==(row&&row.id)&&x.sku.toLowerCase()===sku.toLowerCase())) errors.sku='err_sku_taken';
         if(!nameEn) errors.nameEn='err_required';
@@ -1615,11 +1719,12 @@
         let opening=null;
         if(!row){
           const qty=Number(input.openingStock||0), cost=Number(input.openingCost||0);
-          if(!Number.isFinite(qty)||qty<0) errors.openingStock='err_required';
+          if(!Number.isFinite(qty)||qty<0||(qty>0&&r3(qty)<=0)) errors.openingStock='err_required';
           if(!Number.isFinite(cost)||cost<0||(qty>0&&cost<=0)) errors.openingCost='err_required';
           opening={qty,cost};
         }
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(opening&&opening.qty>0) assertStockDate(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.openingDate||'')?input.openingDate:localDate(),'openingDate');
         const today=localDate(); let unit=text(input.unit||'piece',30)||'piece';
         { const known=['piece','bottle','bag','packet','carton','case','box','kg','litre','dozen'].concat(d.products.filter(x=>x.companyId===u.companyId).map(x=>x.unit)); // same unit typed in another case -> reuse the saved spelling
           unit=known.find(k=>String(k).toLowerCase()===unit.toLowerCase())||unit; }
@@ -1646,19 +1751,21 @@
     addInitialStock(input) {
       authorize('stock.manage');
       const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d=>{
         const p=d.products.find(x=>x.id===input.productId&&x.companyId===u.companyId);
         if(!p) throw new StoreError('validation',{productId:'err_required'});
         if(Number(p.stock)>0) throw new StoreError('stock_exists');
-        const errors={}, qty=Number(input.qty), price=Number(input.price);
+        const errors={}, qty=Number(input.qty), price=money2(input.price);
         let cost=Number(input.unitCost);
-        if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
+        if(!Number.isFinite(qty)||r3(qty)<=0) errors.qty='err_required';
         if(input.basis==='value'){ const v=Number(input.totalValue); if(!Number.isFinite(v)||v<=0) errors.totalValue='err_required'; else if(!errors.qty) cost=v/qty; }
         if(!Number.isFinite(cost)||cost<=0) errors.unitCost='err_required';
         if(!Number.isFinite(price)||price<=0) errors.price='err_required';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         cost=Math.round(cost*1000000)/1000000;
         const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        assertStockDate(d,u.companyId,date);
         if(Number(p.price)!==price){
           if(!p.priceHistory||!p.priceHistory.length) p.priceHistory=[{effectiveDate:'0001-01-01',price:Number(p.price)}];
           const same=p.priceHistory.find(h=>h.effectiveDate===today); if(same) same.price=price; else p.priceHistory.push({effectiveDate:today,price});
@@ -1684,13 +1791,14 @@
           if(!p||seen.has(p.id)) return; seen.add(p.id);
           if(Number(p.stock)>0||batchesOf(d,u.companyId,p.id).length) { errors[p.id+'.qty']='err_required'; return; }
           const qty=Number(it.qty), cost=Number(it.unitCost);
-          if(!Number.isFinite(qty)||qty<=0) errors[p.id+'.qty']='err_required';
+          if(!Number.isFinite(qty)||r3(qty)<=0) errors[p.id+'.qty']='err_required';
           if(!Number.isFinite(cost)||cost<=0) errors[p.id+'.unitCost']='err_required';
           if(!errors[p.id+'.qty']&&!errors[p.id+'.unitCost']) ok.push({p,qty,cost:Math.round(cost*1000000)/1000000});
         });
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         if(!ok.length) throw new StoreError('validation',{items:'err_required'});
         const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
+        assertStockDate(d,u.companyId,date);
         ok.forEach(r=>{
           newBatch(d,{companyId:u.companyId,productId:r.p.id,date,source:'opening',qty:r.qty,unitCost:r.cost,note:'Opening stock'});
           syncStock(d,u.companyId,r.p.id);
@@ -1748,13 +1856,15 @@
     addBatch(input) {
       authorize('products.manage');
       const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d=>{
         const p=d.products.find(x=>x.id===input.productId&&x.companyId===u.companyId), qty=Number(input.qty), cost=Number(input.unitCost), errors={};
         if(!p) errors.productId='err_required';
-        if(!Number.isFinite(qty)||qty<=0) errors.qty='err_required';
+        if(!Number.isFinite(qty)||r3(qty)<=0) errors.qty='err_required';
         if(!Number.isFinite(cost)||cost<=0) errors.unitCost='err_required';
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        assertStockDate(d,u.companyId,date);
         const b=newBatch(d,{companyId:u.companyId,productId:p.id,batchNo:input.batchNo,date,source:'manual',qty,unitCost:cost,expiry:input.expiry,note:text(input.note,200)});
         syncStock(d,u.companyId,p.id); return b;
       });
@@ -1830,10 +1940,46 @@
       const u=currentUserRaw();
       if (!u || !PERMISSIONS[u.role].some(p=>p==='orders.view_own'||p==='orders.view')) throw new StoreError('forbidden'); if(!u || !u.companyId) throw new StoreError('forbidden');
       return transaction(d=>{
-        const customer=d.customers.find(x=>x.id===input.customerId && x.companyId===u.companyId && (u.role!=='salesman'||x.salesmanId===u.id));
+        const customer=d.customers.find(x=>x.id===input.customerId && x.companyId===u.companyId && !x.walkIn && (u.role!=='salesman'||x.salesmanId===u.id));
         if(!customer) throw new StoreError('validation',{customerId:'err_required'});
         const order=makeOrder(d,u,input,customer);
         d.orders.push(order); return order;
+      });
+    },
+
+    /* EDIT AN ORDER until it is sent for delivery. A salesman can edit his own orders; owner / operator can edit any.
+       Only a Pending order can change: once it is assigned to a delivery man, stock is already allocated, so it is locked.
+       Number, creator and created time stay; the lines, shop, date, discount, VAT and note are replaced. */
+    editOrder(orderId, input) {
+      const u=currentUserRaw();
+      if (!u || !u.companyId || !['salesman','owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const o=d.orders.find(x=>x.id===orderId && x.companyId===u.companyId && (u.role!=='salesman'||x.salesmanId===u.id));
+        if(!o) throw new StoreError('not_found');
+        if(o.status!=='pending' || o.direct) throw new StoreError('order_locked');
+        assertOpenMonth(d,u.companyId,o.date);
+        const customer=d.customers.find(x=>x.id===input.customerId && x.companyId===u.companyId && !x.walkIn && (u.role!=='salesman'||x.salesmanId===u.id));
+        if(!customer) throw new StoreError('validation',{customerId:'err_required'});
+        const n=makeOrder(d,u,input,customer);
+        const kept={id:o.id,number:o.number,createdAt:o.createdAt,salesmanId:u.role==='salesman'?o.salesmanId:(customer.salesmanId||o.salesmanId)};
+        const i=d.orders.indexOf(o);
+        d.orders[i]=Object.assign(n,kept,{editedAt:new Date().toISOString(),editedBy:u.id,editCount:(Number(o.editCount)||0)+1});
+        return d.orders[i];
+      });
+    },
+
+    /* CANCEL A PENDING ORDER (owner / operator). Nothing has left the store yet, so stock, dues and the ledger are untouched.
+       The order stays in the list as Cancelled with who / when / why. */
+    cancelOrder(orderId, reason) {
+      const u=currentUserRaw();
+      if (!u || !u.companyId || !['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const o=d.orders.find(x=>x.id===orderId && x.companyId===u.companyId);
+        if(!o) throw new StoreError('not_found');
+        if(o.status!=='pending' || o.direct) throw new StoreError('order_locked');
+        o.status='cancelled'; o.cancelledAt=new Date().toISOString(); o.cancelledBy=u.id; o.cancelReason=text(reason,200);
+        return o;
       });
     },
 
@@ -1847,6 +1993,7 @@
         const cid=u.companyId;
         let customer=input.customerId?d.customers.find(x=>x.id===input.customerId&&x.companyId===cid):null;
         if(input.customerId&&!customer) throw new StoreError('validation',{customerId:'err_required'});
+        if(customer&&customer.walkIn) customer=null;   // picking the Walk-in customer is the same as a walk-in sale: paid in full
         const walkIn=!customer;
         if(walkIn){
           customer=d.customers.find(x=>x.companyId===cid&&(x.walkIn||x.shopEn==='Walk-in Customer'));
@@ -1855,7 +2002,8 @@
         const o=makeOrder(d,u,Object.assign({},input,{date:localDate()}),customer);
         o.items.forEach(it=>{ const al=allocateFIFO(d,cid,it.productId,it.qty); if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al; });
         const method=input.method||'cash';
-        if(!isMethod(method,d.paymentAccounts)) throw new StoreError('validation',{method:'err_required'});
+        if(!isMethod(method,d.paymentAccounts.filter(a=>a.companyId===cid))) throw new StoreError('validation',{method:'err_required'});
+        if(isRetired(d,cid,method)) throw new StoreError('validation',{method:'err_account_retired'});
         const r=applyReconcile(d,u,o,{lines:[],paid:Number(input.paid)||0,method});
         if(walkIn && r.paid+0.005<r.net) throw new StoreError('walkin_full');
         o.direct=true; o.assignedAt=new Date().toISOString(); o.assignedDate=o.date;
@@ -1907,7 +2055,8 @@
         const asked=input.refundAmount===undefined||input.refundAmount===null||input.refundAmount===''?excess:money(num(input.refundAmount));
         const refund=Math.min(credit,Math.max(excess,asked));
         const method=input.method||'cash';
-        if(refund>0 && !isMethod(method,d.paymentAccounts)) throw new StoreError('validation',{method:'err_required'});
+        if(refund>0 && !isMethod(method,d.paymentAccounts.filter(a=>a.companyId===cid))) throw new StoreError('validation',{method:'err_required'});
+        if(refund>0 && isRetired(d,cid,method)) throw new StoreError('validation',{method:'err_account_retired'});
         c.due=money(Math.max(0,(Number(c.due)||0)-credit+refund));
         o.items=lines; o.goodReturnValue=money((Number(o.goodReturnValue)||0)+retV); o.wastageValue=money((Number(o.wastageValue)||0)+wstV); o.netBill=newNet;
         if(refund>0){
@@ -1922,7 +2071,7 @@
 
     assignDelivery(orderId, deliveryManId) {
       const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
-      return transaction(d=>{const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status==='out_for_delivery') throw new StoreError('validation'); o.items.forEach(it=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); const al=p?allocateFIFO(d,u.companyId,p.id,it.qty):null; if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al;}); o.deliveryManId=driver.id; o.status='out_for_delivery'; o.assignedAt=new Date().toISOString(); o.assignedDate=localDate(); return o;});
+      return transaction(d=>{const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status!=='pending') throw new StoreError('validation'); o.items.forEach(it=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); const al=p?allocateFIFO(d,u.companyId,p.id,it.qty):null; if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al;}); o.deliveryManId=driver.id; o.status='out_for_delivery'; o.assignedAt=new Date().toISOString(); o.assignedDate=localDate(); return o;});
     },
     /* Delivery man: record what was delivered / returned / wasted and the payment received, for his own order. */
     reconcileDelivery(orderId, input) {
@@ -1944,10 +2093,13 @@
        The whole day is stored as one settlement against the delivery man. */
     settleDelivery(input) {
       const u=currentUserRaw(); if(!u || !['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d=>{
         const cid=u.companyId;
         const driver=d.users.find(x=>x.id===(input||{}).deliveryManId&&x.companyId===cid&&x.role==='delivery'); if(!driver) throw new StoreError('validation');
         const date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate();
+        if(date>localDate()) throw new StoreError('date_future');   // a settlement cannot be dated after today
+        assertOpenMonth(d,cid,date);
         const company=findCompany(d,cid), seq=d.settlements.filter(x=>x.companyId===cid).length+1;
         const st={id:uid('stl'),companyId:cid,number:(company.code||'STL')+'-S'+String(seq).padStart(4,'0'),deliveryManId:driver.id,date,createdAt:new Date().toISOString(),createdBy:u.id,note:text(input.note,500),orders:[],adjustments:[],shops:[],totals:{}};
         applySettlementBody(d,u,driver,date,input,st);
@@ -1968,7 +2120,7 @@
         const before={at:new Date().toISOString(),by:u.id,totals:clone(st.totals||{}),orders:clone(st.orders||[]),adjustments:clone(st.adjustments||[]),note:st.note||''};
         const touched=reverseSettlement(d,u,st);
         st.orders=[]; st.adjustments=[]; st.shops=[]; st.totals={};
-        applySettlementBody(d,u,driver,st.date,input||{},st);
+        applySettlementBody(d,u,driver,st.date,input||{},st,before.orders.map(x=>x.method).filter(Boolean));
         // a shop that was touched only by the undo (e.g. its order was left out) must not stay below zero
         touched.forEach(id=>{ const c=d.customers.find(x=>x.id===id); if(c&&Number(c.due)<0) c.due=0; });
         if(input && input.note!==undefined) st.note=text(input.note,500);
@@ -1983,11 +2135,13 @@
       const isRep = !!u && u.role === 'salesman';
       authorize(isRep ? 'customers.create' : 'customers.manage');
       if (!u || !u.companyId) throw new StoreError('forbidden');
+      input = input || {};
       // A sales representative can only add a NEW shop, always assigned to themself, with no opening due.
       if (isRep) { if (input.id) throw new StoreError('forbidden'); input = Object.assign({}, input, { salesmanId: u.id, openingDue: 0 }); }
       return transaction((d) => {
         const row = input.id ? d.customers.find((x) => x.id === input.id && x.companyId === u.companyId) : null;
         if (input.id && !row) throw new StoreError('not_found');
+        if (row && row.walkIn) throw new StoreError('walkin_locked');   // the cash-sale bucket is system-made and is never edited into a shop
         const shopEn = text(input.shopEn, 120), shopBn = text(input.shopBn, 120), phone = normalizePhone(input.phone);
         const errors = {};
         if (!shopEn) errors.shopEn = 'err_required';
@@ -1996,8 +2150,13 @@
         const salesman = d.users.find((x) => x.id === input.salesmanId && x.companyId === u.companyId && x.role === 'salesman');
         if (!salesman || (!salesman.active && !(row && row.salesmanId === salesman.id))) errors.salesmanId = 'err_required';
         const openingDue = Math.round(Number(input.openingDue === '' || input.openingDue == null ? 0 : input.openingDue) * 100) / 100;
+        if (row && u.role !== 'owner' && Number.isFinite(openingDue) && openingDue !== (Number(row.openingDue) || 0)) throw new StoreError('forbidden');   // owner decision: only the owner changes an opening balance
         if (!Number.isFinite(openingDue) || openingDue < 0) errors.openingDue = 'err_due_invalid';
+        // Lowering the opening balance below what the shop has already paid / been credited would leave an advance the screen cannot show.
+        else if (row && (Number(row.due) || 0) + (openingDue - (Number(row.openingDue) || 0)) < -0.005) errors.openingDue = 'err_opening_below_paid';
         if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        // A new shop's opening due is posted to the ledger today, so it cannot be added while this month is closed in Accounts.
+        if (!row && openingDue > 0 && d.accountClosures.some((x) => x.companyId === u.companyId && x.month === localDate().slice(0, 7))) throw new StoreError('ledger_closed');
         const values = { shopEn, shopBn: shopBn || shopEn, contact: text(input.contact, 100), phone, area: text(input.area, 120), areaBn: text(input.areaBn, 120) || text(input.area, 120), salesmanId: salesman.id };
         if (row) {
           // Correcting the opening balance moves the live balance by the same amount (never below zero).
@@ -2022,18 +2181,44 @@
       db.orders.filter((o) => o.companyId === u.companyId && o.customerId === c.id && o.status === 'delivered')
         .forEach((o) => rows.push({ id: o.id, date: o.date, type: 'bill', ref: o.number, note: '', debit: Number(o.netBill != null ? o.netBill : o.total) || 0, credit: 0 }));
       db.payments.filter((p) => p.companyId === u.companyId && p.customerId === c.id)
-        .forEach((p) => rows.push({ id: p.id, date: p.date, type: 'payment', ref: p.method, note: p.note || '', debit: 0, credit: Number(p.amount) || 0 }));
-      rows.sort((a, b) => a.date.localeCompare(b.date) || (a.type === b.type ? a.id.localeCompare(b.id) : a.type === 'bill' ? -1 : 1));
+        .forEach((p) => { const amt = Number(p.amount) || 0; if (p.refund === true || amt < 0) rows.push({ id: p.id, date: p.date, type: 'refund', ref: p.method, note: p.note || '', debit: -amt, credit: 0 }); else rows.push({ id: p.id, date: p.date, type: 'payment', ref: p.method, note: p.note || '', debit: 0, credit: amt }); });   // a refund paid back to the shop is its own line
+      // Write-offs and old-sale returns also lower the due; show them as their own lines instead of one unexplained adjustment.
+      (db.badDebts || []).filter((x) => x.companyId === u.companyId && x.customerId === c.id)
+        .forEach((x) => rows.push({ id: x.id, date: x.date, type: 'writeoff', ref: '', note: x.note || '', debit: 0, credit: Number(x.amount) || 0 }));
+      (db.settlements || []).filter((s) => s.companyId === u.companyId).forEach((s) => (s.adjustments || [])
+        .filter((a) => a.customerId === c.id && Number(a.applied) > 0)
+        .forEach((a) => rows.push({ id: a.id, date: s.date, type: 'oldreturn', ref: s.number, note: a.kind, debit: 0, credit: Number(a.applied) || 0 })));
+      const rank = { bill: 0, payment: 1, refund: 1, writeoff: 2, oldreturn: 3 };
+      rows.sort((a, b) => a.date.localeCompare(b.date) || (a.type === b.type ? String(a.id).localeCompare(String(b.id)) : rank[a.type] - rank[b.type]));
       const opening = Number(c.openingDue) || 0;
       let balance = opening;
       rows.forEach((r) => { balance += r.debit - r.credit; r.balance = Math.round(balance * 100) / 100; });
       const due = Number(c.due) || 0, gap = Math.round((due - balance) * 100) / 100;
       if (Math.abs(gap) >= 0.01) rows.push({ id: 'adj', date: localDate(), type: 'adjustment', ref: '', note: '', debit: gap > 0 ? gap : 0, credit: gap < 0 ? -gap : 0, balance: due });
-      return clone({ opening, due, billed: rows.filter((r) => r.type === 'bill').reduce((n, r) => n + r.debit, 0), collected: rows.filter((r) => r.type === 'payment').reduce((n, r) => n + r.credit, 0), rows });
+      return clone({ opening, due, billed: rows.filter((r) => r.type === 'bill').reduce((n, r) => n + r.debit, 0), collected: rows.filter((r) => r.type === 'payment').reduce((n, r) => n + r.credit, 0) - rows.filter((r) => r.type === 'refund').reduce((n, r) => n + r.debit, 0), rows });
     },
+    /** Collect money from a shop against its due. Amount is rounded to the paisa; date may not be in the future or in a closed month;
+        the method must be a real one of THIS company; a delivery man may only collect from a shop he delivered to. */
     collectCustomerDue(customerId, input) {
       const u=currentUserRaw(); if(!u || !['operator','owner','delivery'].includes(u.role)) throw new StoreError('forbidden');
-      return transaction(d=>{const c=d.customers.find(x=>x.id===customerId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!c||!Number.isFinite(amount)||amount<=0||amount>(Number(c.due)||0)) throw new StoreError('validation',{amount:'err_amount_exceeds_due'}); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); c.due=Math.max(0,(Number(c.due)||0)-amount); const p={id:uid('pay'),companyId:u.companyId,orderId:null,customerId:c.id,method:isMethod(input.method)?input.method:'cash',amount,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),collectedBy:u.id,note:text(input.note,300)}; d.payments.push(p); return p;});
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, money=(n)=>Math.round(n*100)/100;
+        const c=d.customers.find(x=>x.id===customerId&&x.companyId===cid), amount=money(Number(input.amount));
+        if(!c) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
+        if(u.role==='delivery' && !d.orders.some(o=>o.companyId===cid&&o.customerId===c.id&&o.deliveryManId===u.id)) throw new StoreError('forbidden');
+        if(!Number.isFinite(amount)||amount<=0) throw new StoreError('validation',{amount:'err_required'});
+        if(amount>money(Number(c.due)||0)) throw new StoreError('validation',{amount:'err_amount_exceeds_due'});
+        const today=localDate(), date=input.date==null||input.date===''?today:String(input.date);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new StoreError('validation',{date:'err_required'});
+        if(date>today) throw new StoreError('validation',{date:'err_date_future'});
+        assertOpenMonth(d,cid,date);
+        const method=input.method==null||input.method===''?'cash':String(input.method);
+        if(!isMethod(method,(d.paymentAccounts||[]).filter(a=>a.companyId===cid))) throw new StoreError('validation',{method:'err_required'});
+        if(isRetired(d,cid,method)) throw new StoreError('validation',{method:'err_account_retired'});
+        c.due=money(Math.max(0,(Number(c.due)||0)-amount));
+        const p={id:uid('pay'),companyId:cid,orderId:null,customerId:c.id,method,amount,date,collectedBy:u.id,note:text(input.note,300)}; d.payments.push(p); return p;
+      });
     },
 
     /* Utilities & depreciation: tenant-scoped accounting inputs, editable until month close. */
@@ -2147,9 +2332,68 @@
     /* Employee & payroll: every lookup and write is scoped to the signed-in company. */
     employees() { authorize('employee.manage'); const u=currentUserRaw(); return clone(db.employees.filter(x=>x.companyId===u.companyId)); },
     payrollHistory(employeeId) { authorize('employee.manage'); const u=currentUserRaw(); if(!db.employees.some(x=>x.id===employeeId&&x.companyId===u.companyId)) throw new StoreError('not_found'); return clone({advances:db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.employeeId===employeeId),payouts:db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.employeeId===employeeId)}); },
-    saveEmployee(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const row=input.id?d.employees.find(x=>x.id===input.id&&x.companyId===u.companyId):null; if(input.id&&!row) throw new StoreError('not_found'); const name=text(input.name,100), salary=Number(input.baseSalary); if(!name||!Number.isFinite(salary)||salary<0||!isMethod(input.paymentMethod)) throw new StoreError('validation'); const values={name,nameBn:text(input.nameBn,100)||name,phone:text(input.phone,30),designation:text(input.designation,100),role:text(input.role,60),joiningDate:/^\d{4}-\d{2}-\d{2}$/.test(input.joiningDate||'')?input.joiningDate:localDate(),baseSalary:salary,paymentMethod:input.paymentMethod,active:input.active!==false}; if(row) Object.assign(row,values); else { const fresh=Object.assign({id:uid('emp'),companyId:u.companyId,createdAt:new Date().toISOString()},values); d.employees.push(fresh); return fresh; } return row; }); },
-    recordSalaryAdvance(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const amount=Number(input.amount); if(!e||!Number.isFinite(amount)||amount<=0||!isMethod(input.method)) throw new StoreError('validation'); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); const row={id:uid('adv'),companyId:u.companyId,employeeId:e.id,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),amount,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryAdvances.push(row); return row; }); },
-    recordSalaryPayout(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{ const e=d.employees.find(x=>x.id===input.employeeId&&x.companyId===u.companyId); const month=text(input.month,7); const base=Number(input.baseSalary), deduction=Number(input.advanceDeduction||0); const custom=Array.isArray(input.customDeductions)?input.customDeductions.map(x=>({reason:text(x.reason,120),amount:Number(x.amount)})):[]; if(!e||!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(base)||base<0||!Number.isFinite(deduction)||deduction<0||!isMethod(input.method)||custom.some(x=>!x.reason||!Number.isFinite(x.amount)||x.amount<0)) throw new StoreError('validation'); if(d.salaryPayouts.some(x=>x.companyId===u.companyId&&x.employeeId===e.id&&x.month===month)) throw new StoreError('salary_already_paid'); assertOpenMonth(d,u.companyId,month); assertOpenMonth(d,u.companyId,/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate()); const advances=d.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id); const paidAdv=d.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.employeeId===e.id).reduce((sum,p)=>sum+p.advanceDeduction,0); const outstanding=Math.max(0,advances.reduce((sum,x)=>sum+x.amount,0)-paidAdv); if(deduction>outstanding||deduction>base||custom.reduce((sum,x)=>sum+x.amount,0)>base-deduction) throw new StoreError('validation'); const net=base-deduction-custom.reduce((sum,x)=>sum+x.amount,0); const row={id:uid('sal'),companyId:u.companyId,employeeId:e.id,month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:localDate(),baseSalary:base,advanceDeduction:deduction,customDeductions:custom,netPayable:net,method:input.method,note:text(input.note,500),createdBy:u.id}; d.salaryPayouts.push(row); return row; }); },
+    saveEmployee(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const row = input.id ? d.employees.find((x) => x.id === input.id && x.companyId === u.companyId) : null;
+        if (input.id && !row) throw new StoreError('not_found');
+        const errors = {}, name = text(input.name, 100), blank = input.baseSalary === undefined || input.baseSalary === null || String(input.baseSalary).trim() === '';
+        const salary = blank ? NaN : Math.round(Number(input.baseSalary) * 100) / 100;
+        if (!name) errors.name = 'err_required';
+        if (!Number.isFinite(salary) || salary < 0) errors.baseSalary = 'err_required';   // 0 is allowed (unpaid helper); blank or negative is not
+        const jd = input.joiningDate === undefined || input.joiningDate === null || input.joiningDate === '' ? (row ? row.joiningDate : localDate()) : String(input.joiningDate);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(jd || '')) errors.joiningDate = 'err_required';   // a broken date is refused, never turned into today (a future start date is fine)
+        const keep = !!row && row.paymentMethod === input.paymentMethod;   // an old method that was switched off later may stay as it is
+        const pm = keep ? '' : payMethodProblem(d, u.companyId, input.paymentMethod);
+        if (pm) errors.paymentMethod = pm;
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        const values = { name, nameBn: text(input.nameBn, 100) || name, phone: text(input.phone, 30), designation: text(input.designation, 100), role: text(input.role, 60), joiningDate: jd, baseSalary: salary, paymentMethod: input.paymentMethod, active: input.active !== false };
+        if (row) Object.assign(row, values); else { const fresh = Object.assign({ id: uid('emp'), companyId: u.companyId, createdAt: new Date().toISOString() }, values); d.employees.push(fresh); return fresh; }
+        return row;
+      });
+    },
+    recordSalaryAdvance(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const e = d.employees.find((x) => x.id === input.employeeId && x.companyId === u.companyId), errors = {};
+        if (!e) errors.employeeId = 'err_required'; else if (e.active === false) errors.employeeId = 'err_emp_inactive';   // no new advance for someone who has left (final salary is still allowed)
+        const amount = paisa(input.amount); if (!Number.isFinite(amount)) errors.amount = 'err_required';   // refuses 0, negative, not a number and 0.004
+        const dp = dateProblem(input.date); if (dp.err) errors.date = dp.err;
+        const mp = payMethodProblem(d, u.companyId, input.method); if (mp) errors.method = mp;
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        assertOpenMonth(d, u.companyId, dp.date);
+        const row = { id: uid('adv'), companyId: u.companyId, employeeId: e.id, date: dp.date, amount, method: input.method, note: text(input.note, 500), createdBy: u.id };
+        d.salaryAdvances.push(row); return row;
+      });
+    },
+    recordSalaryPayout(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const e = d.employees.find((x) => x.id === input.employeeId && x.companyId === u.companyId), errors = {}, r2 = (v) => Math.round(Number(v) * 100) / 100;
+        const month = text(input.month, 7);
+        if (!e) errors.employeeId = 'err_required';
+        if (!/^\d{4}-\d{2}$/.test(month)) errors.month = 'err_required'; else if (month > localDate().slice(0, 7)) errors.month = 'err_month_future';
+        const dp = dateProblem(input.date); if (dp.err) errors.date = dp.err;
+        const mp = payMethodProblem(d, u.companyId, input.method); if (mp) errors.method = mp;
+        const base = e ? r2(e.baseSalary) : 0;   // the salary is the employee's own, never a number sent by the screen
+        if (e && input.baseSalary !== undefined && input.baseSalary !== null && !(Math.abs(r2(input.baseSalary) - base) < 0.005)) errors.baseSalary = 'err_required';
+        const rawDed = input.advanceDeduction === undefined || input.advanceDeduction === null || input.advanceDeduction === '' ? 0 : Number(input.advanceDeduction), deduction = r2(rawDed);
+        if (!Number.isFinite(deduction) || deduction < 0 || (rawDed > 0 && deduction === 0)) errors.advanceDeduction = 'err_required';
+        const lines = Array.isArray(input.customDeductions) ? input.customDeductions : [];
+        const custom = lines.map((x) => ({ reason: text(x && x.reason, 120), amount: r2(x && x.amount) }));
+        if (lines.some((x) => !x || typeof x !== 'object') || custom.some((x) => !x.reason || !Number.isFinite(x.amount) || x.amount <= 0)) errors.customDeductions = 'err_required';
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        if (d.salaryPayouts.some((x) => x.companyId === u.companyId && x.employeeId === e.id && x.month === month)) throw new StoreError('salary_already_paid');
+        assertOpenMonth(d, u.companyId, month); assertOpenMonth(d, u.companyId, dp.date);
+        const given = d.salaryAdvances.filter((x) => x.companyId === u.companyId && x.employeeId === e.id).reduce((n, x) => n + x.amount, 0), taken = d.salaryPayouts.filter((x) => x.companyId === u.companyId && x.employeeId === e.id).reduce((n, x) => n + x.advanceDeduction, 0);
+        const outstanding = Math.max(0, r2(given - taken)), customTotal = r2(custom.reduce((n, x) => n + x.amount, 0));
+        if (deduction > outstanding + 0.0001) throw new StoreError('validation', { advanceDeduction: 'hr_over_ded' });
+        if (deduction > base || customTotal > r2(base - deduction)) throw new StoreError('validation', { customDeductions: 'hr_over_ded' });
+        const net = r2(base - deduction - customTotal);
+        const row = { id: uid('sal'), companyId: u.companyId, employeeId: e.id, month, date: dp.date, baseSalary: base, advanceDeduction: deduction, customDeductions: custom, netPayable: net, method: input.method, note: text(input.note, 500), createdBy: u.id };
+        d.salaryPayouts.push(row); return row;
+      });
+    },
 
     resetDemo() {
       const seed = buildSeed();
