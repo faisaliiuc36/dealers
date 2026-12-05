@@ -46,7 +46,7 @@
   }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
   const ORDER_STATUSES = ['pending', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'];
-  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'journal'];
+  const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'journal', 'ledgerHeads', 'vouchers'];
 
   const PERMISSIONS = {
     super_admin: ['platform.view', 'companies.manage', 'backup.manage', 'owners.manage'],
@@ -238,7 +238,7 @@
     const db = {
       schemaVersion: SCHEMA_VERSION,
       journal: [], journalMeta: [],
-      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], purchaseOrders: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [], accountReports: [], accountOpening: [], activity: []
+      companies: [], users: [], products: [], batches: [], customers: [], orders: [], payments: [], suppliers: [], purchases: [], purchaseOrders: [], supplierPayments: [], employees: [], salaryAdvances: [], salaryPayouts: [], utilityTemplates: [], utilityCosts: [], fixedAssets: [], depreciationEntries: [], accountClosures: [], settlements: [], stockAdjustments: [], supplierRefunds: [], paymentAccounts: [], accountTransfers: [], partners: [], partnerDistributions: [], ownerWithdrawals: [], ownerCapital: [], vatPayments: [], badDebts: [], ledgerHeads: [], vouchers: [], accountReports: [], accountOpening: [], activity: []
     };
 
     db.users.push({ id: 'u_super', companyId: null, role: 'super_admin', name: 'System Administrator', nameBn: 'সিস্টেম অ্যাডমিন', phone: '01700000000', password: DEMO_PASSWORD, active: true, createdAt: now });
@@ -340,7 +340,7 @@
         parsed.paymentAccounts = Array.isArray(parsed.paymentAccounts) ? parsed.paymentAccounts : [];
         parsed.journal = Array.isArray(parsed.journal) ? parsed.journal : [];
         parsed.journalMeta = Array.isArray(parsed.journalMeta) ? parsed.journalMeta : [];
-        ['accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts'].forEach((t) => { parsed[t] = Array.isArray(parsed[t]) ? parsed[t] : []; });
+        ['accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'ledgerHeads', 'vouchers'].forEach((t) => { parsed[t] = Array.isArray(parsed[t]) ? parsed[t] : []; });
         ['employees','salaryAdvances','salaryPayouts','utilityTemplates','utilityCosts','fixedAssets','depreciationEntries','accountClosures','settlements','stockAdjustments','accountReports','accountOpening'].forEach(k => parsed[k] = Array.isArray(parsed[k]) ? parsed[k] : []);
         // v3: every shop carries an opening balance (older shops: their balance at upgrade time) and a created date.
         (Array.isArray(parsed.customers) ? parsed.customers : []).forEach((c) => {
@@ -538,6 +538,7 @@
     const used = new Set(Object.keys((ob && ob.cash) || {}).filter((k) => Number(ob.cash[k])));
     ['payments', 'supplierPayments', 'supplierRefunds', 'salaryPayouts', 'salaryAdvances', 'utilityCosts', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments'].forEach((t) => (d[t] || []).forEach((x) => { if (x.companyId === cid) used.add(x.method); }));
     (d.accountTransfers || []).forEach((x) => { if (x.companyId === cid) { used.add(x.fromMethod); used.add(x.toMethod); } });
+    (d.vouchers || []).forEach((v) => { if (v.companyId === cid && v.status !== 'void' && v.method) used.add(v.method); });
     (d.fixedAssets || []).forEach((x) => { if (x.companyId === cid && x.payMode === 'account' && x.payMethod) used.add(x.payMethod); });
     const accts = (d.paymentAccounts || []).filter((a) => a.companyId === cid), out = [];
     (company.paymentMethods || []).forEach((m) => {
@@ -641,10 +642,14 @@
       const badDebts = sum(mine('badDebts').filter(dateP), (x) => x.amount);   // customer dues written off as lost
       return { grossSales, discounts, netSales, vat, cogs, wastage, salaries, utilityRows, utilities, depreciation, badDebts, netProfit: netSales - cogs - wastage - salaries - utilities - depreciation - badDebts };
     };
+    /* The owner's own account heads and the vouchers posted to them (a voided voucher counts for nothing). */
+    const liveVouchers = mine('vouchers').filter((v) => v.status !== 'void'), myHeads = mine('ledgerHeads');
+    const headNet = (dateP) => { const o = {}; liveVouchers.filter(dateP).forEach((v) => (v.lines || []).forEach((l) => { o[l.a] = num(o[l.a]) + num(l.dr) - num(l.cr); })); return (id) => o[id] || 0; };
+    const hMon = global.DealerJournal.headBuckets(myHeads, headNet(inMonth)), hCum = global.DealerJournal.headBuckets(myHeads, headNet(upTo));
     /* ----- income statement (month) ----- */
     const m = profitOf(inMonth, mIn), opex = m.salaries + m.utilities + m.depreciation + m.badDebts;
-    const income = { month, grossSales: m.grossSales, discounts: m.discounts, netSales: m.netSales, vatCollected: m.vat, cogs: m.cogs, grossProfit: m.netSales - m.cogs, wastage: m.wastage, salaries: m.salaries, utilities: m.utilities, depreciation: m.depreciation, badDebts: m.badDebts,
-      totalExpenses: opex + m.wastage, netProfit: m.netProfit, utilityLines: m.utilityRows.map((x) => ({ name: x.name, nameBn: x.nameBn, amount: num(x.amount) })) };
+    const income = { month, grossSales: m.grossSales, discounts: m.discounts, netSales: m.netSales, vatCollected: m.vat, cogs: m.cogs, grossProfit: m.netSales - m.cogs, wastage: m.wastage, salaries: m.salaries, utilities: m.utilities, depreciation: m.depreciation, badDebts: m.badDebts, otherIncome: hMon.income, otherExpenses: hMon.expense,
+      totalExpenses: opex + m.wastage + hMon.expense, netProfit: m.netProfit + hMon.income - hMon.expense, utilityLines: m.utilityRows.map((x) => ({ name: x.name, nameBn: x.nameBn, amount: num(x.amount) })) };
     /* ----- balance sheet (cumulative up to month end) ----- */
     const methods = cashPockets(d, cid);
     const ob = (d.accountOpening || []).find((x) => x.companyId === cid), opening = (k) => ob && ((ob.cashFrom && ob.cashFrom[k]) || ob.month) <= month ? num(ob.cash && ob.cash[k]) : 0;
@@ -661,7 +666,8 @@
       const taken = sum(mine('ownerWithdrawals').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // owner took money out of the business
       const put = sum(mine('ownerCapital').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // owner put money in
       const vatPaid = sum(mine('vatPayments').filter((x) => x.method === method && upTo(x)), (x) => x.amount);   // VAT paid to the government
-      return { method, balance: inflow + refunded + moved + put - out - shared - taken - vatPaid + opening(method) };
+      const byVoucher = sum(liveVouchers.filter(upTo), (v) => sum(v.lines || [], (l) => (l.a === 'CASH' && l.s === method ? num(l.dr) - num(l.cr) : 0)));   // payment / receipt vouchers
+      return { method, balance: inflow + refunded + moved + put - out - shared - taken - vatPaid + byVoucher + opening(method) };
     });
     const cashTotal = sum(cash, (x) => x.balance);
     // Each customer on its own: a debit balance is a receivable; a credit balance (paid more than billed) is an advance we owe back = a liability.
@@ -694,7 +700,7 @@
     // Each supplier on its own: a debit balance is a payable (liability), a credit balance (paid in full, then returned goods) is money they owe us = an asset.
     const supBal = mine('suppliers').map((s) => supplierBalanceOf(d, cid, s.id, upTo));
     const payables = sum(supBal, (b) => Math.max(0, b)), supplierReceivables = sum(supBal, (b) => Math.max(0, -b));
-    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit, vatNet = cum.vat - sum(purchases.filter(upTo), (x) => x.vat) + sum(adjs.filter((x) => x.kind === 'return' && upTo(x)), (x) => x.vat) - sum(mine('vatPayments').filter(upTo), (x) => x.amount), vatPayable = Math.max(0, vatNet), vatRecoverable = Math.max(0, -vatNet);   // VAT collected from customers is owed to the government until paid
+    const cum = profitOf(upTo, mUpTo), retained = cum.netProfit + hCum.income - hCum.expense, vatNet = cum.vat - sum(purchases.filter(upTo), (x) => x.vat) + sum(adjs.filter((x) => x.kind === 'return' && upTo(x)), (x) => x.vat) - sum(mine('vatPayments').filter(upTo), (x) => x.amount), vatPayable = Math.max(0, vatNet), vatRecoverable = Math.max(0, -vatNet);   // VAT collected from customers is owed to the government until paid
     const distributions = sum(mine('partnerDistributions').filter(upTo), (x) => x.amount);   // profit paid out to partners reduces equity
     const drawings = sum(mine('ownerWithdrawals').filter(upTo), (x) => x.amount);   // owner withdrawals: not an expense, reduces owner's equity
     /* Owner's capital from recorded items only: what the business started with + what the owner later put in. */
@@ -703,11 +709,11 @@
       + sum(assetsAll.filter((a) => !a.payMode || a.payMode === 'opening'), (a) => a.purchaseCost);
     const capitalIntroduced = sum(mine('ownerCapital').filter(upTo), (x) => x.amount) + sum(assetsAll.filter((a) => a.payMode === 'owner'), (a) => a.purchaseCost)
       + sum(mine('batches').filter((b) => b.source === 'manual' && b.batchNo !== 'RETURN' && String(b.date || '') <= end), (b) => num(b.qty) * num(b.unitCost));
-    const capital = capitalOpening + capitalIntroduced, totalEquity = capital + retained - distributions - drawings;
-    const totalAssets = cashTotal + receivables + supplierReceivables + inventory + inTransit + empAdvances + prepaidExpenses + fixedNet + vatRecoverable, totalLiabilities = payables + vatPayable + customerAdvances + accruedExpenses;
+    const capital = capitalOpening + capitalIntroduced, totalEquity = capital + retained - distributions - drawings + hCum.equity;
+    const totalAssets = cashTotal + receivables + supplierReceivables + inventory + inTransit + empAdvances + prepaidExpenses + fixedNet + vatRecoverable + hCum.assets, totalLiabilities = payables + vatPayable + customerAdvances + accruedExpenses + hCum.liabilities;
     const check = r2(totalAssets - totalLiabilities - totalEquity);   // must be 0: anything else means an entry is missing or wrong somewhere
     const balance = { month, asAt: end.slice(0, 7), cash, cashTotal, receivables, supplierReceivables, inventory, inTransit, empAdvances, prepaidExpenses, fixedCost, accumulatedDepreciation: accDep, fixedNet, totalAssets,
-      payables, vatPayable, vatRecoverable, customerAdvances, accruedExpenses, totalLiabilities, capitalOpening, capitalIntroduced, capital, retained, distributions, drawings, totalEquity, totalLiabilitiesEquity: totalLiabilities + totalEquity, check, balanced: Math.abs(check) < 1 };
+      payables, vatPayable, vatRecoverable, customerAdvances, accruedExpenses, totalLiabilities, capitalOpening, capitalIntroduced, capital, retained, distributions, drawings, otherAssets: hCum.assets, otherLiabilities: hCum.liabilities, otherEquity: hCum.equity, totalEquity, totalLiabilitiesEquity: totalLiabilities + totalEquity, check, balanced: Math.abs(check) < 1 };
     const rr = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
     return { income: rr(income), balance: rr(balance), company: { nameEn: company.nameEn, nameBn: company.nameBn, address: company.address, addressBn: company.addressBn, code: company.code } };
   }
@@ -716,7 +722,7 @@
       cash / bKash / bank pockets, so an empty pocket still shows) come from the records. */
   function buildAccountReports(d, cid, month) {
     const J = global.DealerJournal, company = findCompany(d, cid), r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-    const f = J.figures((d.journal || []).filter((e) => e.companyId === cid), month);
+    const f = J.figures((d.journal || []).filter((e) => e.companyId === cid), month, (d.ledgerHeads || []).filter((h) => h.companyId === cid));
     const byMethod = new Map(f.balance.cash.map((x) => [x.method, x.balance]));
     const pockets = cashPockets(d, cid); f.balance.cash.forEach((x) => { if (!pockets.includes(x.method)) pockets.push(x.method); });
     const cash = pockets.map((method) => ({ method, balance: r2(byMethod.get(method)) }));
@@ -855,6 +861,8 @@
     vatPayments: ['id','companyId','method','amount','date','note','createdBy'],
     badDebts: ['id','companyId','customerId','amount','date','note','createdBy'],
     supplierRefunds: ['id','companyId','supplierId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
+    ledgerHeads: ['id','companyId','code','nameEn','nameBn','group','active','createdAt','createdBy'],
+    vouchers: ['id','companyId','number','type','date','method','narration','lines','total','status','createdAt','createdBy','voidedAt','voidedBy','voidReason'],
     journal: ['id','companyId','seq','ref','date','kind','of','memo','lines','party','postedAt','postedBy','rev','reverses','reason','adjustment','unbalanced','restated','legacy','changedAt'],
     stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','vat','date','cause','note','supplierId','purchaseId','createdBy','createdAt'],
     /* kept outside TENANT_TABLES: an OLD backup has no such list, and then the company's own rows must stay */
@@ -867,7 +875,7 @@
     const out = {};
     keys.forEach((k) => {
       const v = row[k];
-      if (k === 'lines') { out[k] = (Array.isArray(v) ? v : []).map((l) => ({ a: text(l && l.a, 20), s: text(l && l.s, 80), dr: Number(l && l.dr) || 0, cr: Number(l && l.cr) || 0 })); return; }   // journal lines
+      if (k === 'lines') { out[k] = (Array.isArray(v) ? v : []).map((l) => ({ a: text(l && l.a, 40), s: text(l && l.s, 80), dr: Number(l && l.dr) || 0, cr: Number(l && l.cr) || 0 })); return; }   // journal lines
       if (k === 'party') { out[k] = v && typeof v === 'object' ? { type: text(v.type, 20), id: text(v.id, 80) } : null; return; }
       if (k === 'items' || k === 'paymentMethods' || k === 'customDeductions' || k === 'priceHistory') out[k] = clone(v || []);
       else if (k === 'orders' || k === 'adjustments' || k === 'shops' || k === 'history') out[k] = clone(Array.isArray(v) ? v : []); // settlement detail rows
@@ -966,10 +974,23 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date || '')) bad('imp_records');
       p.note = text(p.note, 300);
     });
+    /* the owner's own account heads and the vouchers posted to them */
+    const headIds = new Set(tables.ledgerHeads.map((h) => h.id)), HG = global.DealerJournal ? global.DealerJournal.HEAD_GROUPS : [];
+    tables.ledgerHeads.forEach((h) => {
+      if (!/^[A-Za-z0-9_]{3,80}$/.test(h.id || '') || !text(h.nameEn, 100) || !HG.includes(h.group) || !/^\d{4}$/.test(h.code || '')) bad('imp_records');
+      h.nameEn = text(h.nameEn, 100); h.nameBn = text(h.nameBn, 100) || h.nameEn; h.active = h.active !== false;
+    });
+    if (headIds.size !== tables.ledgerHeads.length) bad('imp_records');
+    tables.vouchers.forEach((v) => {
+      const lines = Array.isArray(v.lines) ? v.lines : [], dr = lines.reduce((n, l) => n + l.dr, 0), cr = lines.reduce((n, l) => n + l.cr, 0);
+      if (!['payment', 'receipt', 'journal'].includes(v.type) || !['posted', 'void'].includes(v.status) || !text(v.number, 20) || !/^\d{4}-\d{2}-\d{2}$/.test(v.date || '') || !isAmount(v.total) || v.total <= 0 || lines.length < 2 || Math.abs(dr - cr) > 0.01) bad('imp_records');
+      if (lines.some((l) => !(headIds.has(l.a) || l.a === 'CASH') || !isAmount(l.dr) || !isAmount(l.cr) || (l.dr > 0) === (l.cr > 0) || (l.a === 'CASH' && !isMethod(l.s, tables.paymentAccounts)))) bad('imp_records');
+      v.narration = text(v.narration, 300); v.voidReason = text(v.voidReason, 300);
+    });
     const JA = global.DealerJournal ? global.DealerJournal.ACCOUNTS : {};
     tables.journal.forEach((e) => {   // a restored ledger must still be a valid, balanced ledger
       const dr = e.lines.reduce((n, l) => n + l.dr, 0), cr = e.lines.reduce((n, l) => n + l.cr, 0);
-      if (!e.ref || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || !isAmount(e.seq) || !e.lines.length || e.lines.some((l) => !JA[l.a] || !isAmount(l.dr) || !isAmount(l.cr)) || (!e.unbalanced && Math.abs(dr - cr) > 0.01)) bad('imp_records');
+      if (!e.ref || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '') || !isAmount(e.seq) || !e.lines.length || e.lines.some((l) => !(JA[l.a] || headIds.has(l.a)) || !isAmount(l.dr) || !isAmount(l.cr)) || (!e.unbalanced && Math.abs(dr - cr) > 0.01)) bad('imp_records');
     });
     tables.suppliers.forEach(s => {
       s.phone=normalizePhone(s.phone);
@@ -1627,6 +1648,116 @@
         const fresh=Object.assign({id:uid('pt'),companyId:cid,createdAt:new Date().toISOString()},values); d.partners.push(fresh); return fresh;
       });
     },
+    /* ---------- Account heads and vouchers (owner). A head is an account the owner adds himself; a voucher is an entry he writes by hand.
+       Everything goes through the same ledger: a voucher posts a balanced entry (kind `voucher`), voiding it posts the reversal. ---------- */
+    /** The company's own account heads, by code. */
+    ledgerHeads() {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const used=new Set(); db.vouchers.filter(v=>v.companyId===u.companyId&&v.status!=='void').forEach(v=>v.lines.forEach(l=>used.add(l.a)));
+      return clone(db.ledgerHeads.filter(h=>h.companyId===u.companyId).sort((a,b)=>a.code.localeCompare(b.code)).map(h=>Object.assign({},h,{used:used.has(h.id)})));
+    },
+    /** Adds a head or edits one (names, switched on / off). The group can only change while no voucher uses the head. Codes are given automatically by group. */
+    saveLedgerHead(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, J=global.DealerJournal, errors={}, nameEn=text(input.nameEn,100), nameBn=text(input.nameBn,100)||nameEn, group=String(input.group||'');
+        const row=input.id?d.ledgerHeads.find(h=>h.id===input.id&&h.companyId===cid):null;
+        if(input.id&&!row) throw new StoreError('not_found');
+        if(!nameEn) errors.nameEn='err_required';
+        if(!J.HEAD_GROUPS.includes(group)) errors.group='err_required';
+        const key=(v)=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+        if(nameEn&&!errors.nameEn){
+          const builtIn=Object.keys(J.ACCOUNTS).some(k=>key(J.ACCOUNTS[k].en)===key(nameEn)||key(J.ACCOUNTS[k].bn)===key(nameEn)||key(J.ACCOUNTS[k].bn)===key(nameBn));
+          const clash=d.ledgerHeads.some(h=>h.companyId===cid&&(!row||h.id!==row.id)&&(key(h.nameEn)===key(nameEn)||key(h.nameBn)===key(nameBn)));
+          if(builtIn||clash) errors.nameEn='err_head_name_taken';
+        }
+        if(row&&!errors.group&&row.group!==group&&d.vouchers.some(v=>v.companyId===cid&&v.status!=='void'&&v.lines.some(l=>l.a===row.id))) errors.group='err_head_group_used';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        if(row){ Object.assign(row,{nameEn,nameBn,group,active:input.active!==false}); return row; }
+        // automatic code: each group has its own range; the next free number is used
+        const base={asset:1600,liability:2300,equity:3300,income:4100,expense:5500}[group], taken=new Set(d.ledgerHeads.filter(h=>h.companyId===cid).map(h=>Number(h.code)));
+        let code=base; while(taken.has(code)||Object.keys(J.ACCOUNTS).some(k=>Number(J.ACCOUNTS[k].code)===code)) code+=10;
+        const fresh={id:uid('h'),companyId:cid,code:String(code),nameEn,nameBn,group,active:input.active!==false,createdAt:new Date().toISOString(),createdBy:u.id};
+        d.ledgerHeads.push(fresh); return fresh;
+      });
+    },
+    /** Posts a voucher by hand.
+        payment: money goes OUT of one pocket (`method`) to one or more heads: lines = [{ headId, amount }].
+        receipt: money comes IN to one pocket from one or more heads: lines = [{ headId, amount }].
+        journal: no money moves; lines = [{ headId, debit, credit }] and the debits must equal the credits.
+        Dates: empty = today; never in the future; never in a closed month. Amounts are rounded to the paisa. */
+    saveVoucher(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, errors={}, type=String(input.type||''), PREFIX={payment:'PV',receipt:'RV',journal:'JV'};
+        const heads=new Map(d.ledgerHeads.filter(h=>h.companyId===cid).map(h=>[h.id,h]));
+        if(!PREFIX[type]) errors.type='err_required';
+        const v=String(input.date==null?'':input.date), today=localDate(), date=v===''?today:v;
+        const realDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;
+        if(!realDate) errors.date='err_required'; else if(date>today) errors.date='err_date_future';
+        const raw=Array.isArray(input.lines)?input.lines:[], lines=[]; let bad=false;
+        const method=String(input.method||'');
+        if(type==='payment'||type==='receipt'){ const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
+        raw.forEach(l=>{
+          l=l||{}; const h=heads.get(l.headId);
+          if(!h||h.active===false){ bad=true; return; }
+          if(type==='journal'){
+            const dr=Math.round(Number(l.debit||0)*100)/100, cr=Math.round(Number(l.credit||0)*100)/100;
+            if(!Number.isFinite(dr)||!Number.isFinite(cr)||dr<0||cr<0||(dr>0)===(cr>0)){ bad=true; return; }
+            lines.push({a:h.id,s:'',dr,cr});
+          } else {
+            const amt=paisa(l.amount); if(!Number.isFinite(amt)){ bad=true; return; }
+            lines.push({a:h.id,s:'',dr:type==='payment'?amt:0,cr:type==='payment'?0:amt});
+          }
+        });
+        if(!lines.length||bad||(type==='journal'&&lines.length<2)) errors.lines='err_voucher_lines';
+        const sumDr=Math.round(lines.reduce((n,l)=>n+l.dr,0)*100)/100, sumCr=Math.round(lines.reduce((n,l)=>n+l.cr,0)*100)/100;
+        if(!errors.lines&&type==='journal'&&Math.abs(sumDr-sumCr)>0.004) errors.lines='err_voucher_unbalanced';
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        assertOpenMonth(d,cid,date);
+        const total=type==='journal'?sumDr:(type==='payment'?sumDr:sumCr);
+        if(type==='payment') lines.push({a:'CASH',s:method,dr:0,cr:total});
+        else if(type==='receipt') lines.push({a:'CASH',s:method,dr:total,cr:0});
+        // numbers count up per type and never repeat (a voided voucher keeps its number)
+        let n=d.vouchers.filter(x=>x.companyId===cid&&x.type===type).reduce((m,x)=>Math.max(m,Number(String(x.number||'').replace(/\D/g,''))||0),0)+1;
+        const number=PREFIX[type]+'-'+String(n).padStart(4,'0');
+        const row={id:uid('vch'),companyId:cid,number,type,date,method:type==='journal'?'':method,narration:text(input.narration,300),lines,total,status:'posted',createdAt:new Date().toISOString(),createdBy:u.id,voidedAt:'',voidedBy:'',voidReason:''};
+        d.vouchers.push(row); return row;
+      });
+    },
+    /** Voids a voucher: it stays in the list marked void and the ledger gets the reversing entry. Refused in a closed month. A voucher is never edited: void it and enter a new one. */
+    voidVoucher(input) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const row=d.vouchers.find(x=>x.id===input.id&&x.companyId===u.companyId);
+        if(!row) throw new StoreError(input.id?'not_found':'validation',input.id?undefined:{id:'err_required'});
+        if(row.status==='void') throw new StoreError('validation',{id:'err_voucher_void'});
+        assertOpenMonth(d,u.companyId,row.date);
+        Object.assign(row,{status:'void',voidedAt:new Date().toISOString(),voidedBy:u.id,voidReason:text(input.reason,300)});
+        return row;
+      });
+    },
+    /** Vouchers newest first. filter = { from, to, type, status, q }; each line carries the head's name (or the pocket). */
+    vouchers(filter) {
+      authorize('accounts.manage');
+      const u=currentUserRaw(); if(!u||!u.companyId) throw new StoreError('forbidden');
+      const f=filter||{}, cid=u.companyId, q=text(f.q,80).toLowerCase(), heads=new Map(db.ledgerHeads.filter(h=>h.companyId===cid).map(h=>[h.id,h]));
+      const usr=new Map(db.users.filter(x=>x.companyId===cid).map(x=>[x.id,x]));
+      const rows=db.vouchers.filter(v=>v.companyId===cid&&(!f.from||v.date>=f.from)&&(!f.to||v.date<=f.to)&&(!f.type||v.type===f.type)&&(!f.status||v.status===f.status)).map(v=>Object.assign({},v,{
+        byEn:(usr.get(v.createdBy)||{}).name||'', byBn:(usr.get(v.createdBy)||{}).nameBn||(usr.get(v.createdBy)||{}).name||'',
+        lines:v.lines.map(l=>{ const h=heads.get(l.a); return Object.assign({},l,{code:h?h.code:'',nameEn:h?h.nameEn:'',nameBn:h?(h.nameBn||h.nameEn):''}); })
+      })).filter(v=>!q||(v.number+' '+v.narration+' '+v.lines.map(l=>l.nameEn+' '+l.nameBn).join(' ')).toLowerCase().includes(q));
+      rows.sort((a,b)=>b.date.localeCompare(a.date)||b.number.localeCompare(a.number));
+      return clone(rows);
+    },
+
     /* ---------- Double-entry journal (owner). Entries are posted automatically after every save; these methods read and check them. ---------- */
     /** Makes sure the journal matches the records right now (builds it the first time, or after a posting-rule upgrade). Writes only when something changed. */
     journalOverview() {
@@ -1660,18 +1791,18 @@
     /** Trial balance as at the end of `month`. */
     journalTrialBalance(month) {
       authorize('accounts.manage');
-      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
-      return clone(global.DealerJournal.trialBalance(db.journal.filter(e=>e.companyId===u.companyId),month));
+      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')) throw new StoreError('validation');
+      return clone(global.DealerJournal.trialBalance(db.journal.filter(e=>e.companyId===u.companyId),month,db.ledgerHeads.filter(h=>h.companyId===u.companyId)));
     },
     /** Journal figures next to the Income Statement / Balance Sheet figures for `month`, plus shops whose stored due differs from the journal. */
     journalReconcile(month) {
       authorize('accounts.manage');
-      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      const u=currentUserRaw(); if(!u||!u.companyId||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')) throw new StoreError('validation');
       this.journalOverview();
-      const J=global.DealerJournal, entries=db.journal.filter(e=>e.companyId===u.companyId), rep=recordFigures(db,u.companyId,month), rc=J.reconcile(entries,rep,month);
+      const J=global.DealerJournal, entries=db.journal.filter(e=>e.companyId===u.companyId), heads=db.ledgerHeads.filter(h=>h.companyId===u.companyId), rep=recordFigures(db,u.companyId,month), rc=J.reconcile(entries,rep,month,heads);
       const shops=new Map(db.customers.filter(x=>x.companyId===u.companyId).map(x=>[x.id,x]));
       const gaps=J.dueGaps(entries,Array.from(shops.values()),'9999-12').slice(0,100).map(g=>{ const c=shops.get(g.customerId)||{}; return Object.assign({},g,{shopEn:c.shopEn||'',shopBn:c.shopBn||c.shopEn||''}); });
-      return clone({ month, rows:rc.rows, matched:rc.matched, total:rc.total, allMatch:rc.allMatch, dueGaps:gaps, reportCheck:rep.balance.check, reportBalanced:rep.balance.balanced, journalBalanced:J.trialBalance(entries,month).balanced,
+      return clone({ month, rows:rc.rows, matched:rc.matched, total:rc.total, allMatch:rc.allMatch, dueGaps:gaps, reportCheck:rep.balance.check, reportBalanced:rep.balance.balanced, journalBalanced:J.trialBalance(entries,month,heads).balanced,
         unbalanced:entries.filter(e=>e.unbalanced).length, restated:entries.filter(e=>e.restated).length });
     },
     /** Profit for one month and cumulative profit up to its end, less what has already been paid to partners. */
@@ -1929,6 +2060,31 @@
       });
     },
     /** Profit batch by batch for deliveries dated from..to (YYYY-MM-DD, blank = open ended). Revenue is net of the order discount and excludes VAT. */
+    /** Delivery summary: one row per delivery day and delivery man. `day` of an order = the settlement date once it is settled, otherwise its delivery day.
+        Orders sent = assigned, out for delivery or delivered (cancelled and waiting orders are not). Collected = what that man took from shops on that day. Owner / operator only.
+        filter = { from, to, deliveryManId }. A reversed range is put the right way round. */
+    deliverySummary(filter) {
+      const u=currentUserRaw(); if(!u||!u.companyId||!['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
+      const f=filter||{}, bad=(v)=>v!=null&&v!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v));
+      if(bad(f.from)||bad(f.to)) throw new StoreError('validation',{date:'err_required'});
+      let from=f.from||'', to=f.to||''; if(from&&to&&from>to) [from,to]=[to,from];
+      const cid=u.companyId, num=(v)=>Number(v)||0, r2=(v)=>Math.round(num(v)*100)/100, inR=(d)=>(!from||d>=from)&&(!to||d<=to);
+      const settled=new Map(); db.settlements.filter(x=>x.companyId===cid).sort((a,b)=>String(a.date).localeCompare(String(b.date))).forEach(st=>(st.orders||[]).forEach(x=>settled.set(x.orderId,st.date)));
+      const men=new Map(db.users.filter(x=>x.companyId===cid&&x.role==='delivery').map(x=>[x.id,x]));
+      const rows=new Map(), get=(day,man)=>{ const k=day+'|'+man; if(!rows.has(k)){ const m=men.get(man)||{}; rows.set(k,{date:day,deliveryManId:man,name:m.name||'',nameBn:m.nameBn||m.name||'',sent:0,delivered:0,out:0,sentValue:0,deliveredValue:0,goodReturn:0,wastage:0,collected:0,unpaid:0}); } return rows.get(k); };
+      const paidOn=new Map(); db.payments.filter(p=>p.companyId===cid&&p.orderId&&num(p.amount)>0).forEach(p=>paidOn.set(p.orderId,num(paidOn.get(p.orderId))+num(p.amount)));
+      db.orders.filter(o=>o.companyId===cid&&o.deliveryManId&&(!f.deliveryManId||o.deliveryManId===f.deliveryManId)&&['assigned','out_for_delivery','delivered'].includes(o.status)).forEach(o=>{
+        const day=o.status==='delivered'?(settled.get(o.id)||o.deliverOn||o.assignedDate||o.date):(o.deliverOn||o.assignedDate||o.date);
+        if(!day||!inR(day)) return;
+        const r=get(day,o.deliveryManId); r.sent+=1; r.sentValue+=num(o.total);
+        if(o.status==='delivered'){ const net=num(o.netBill!=null?o.netBill:o.total); r.delivered+=1; r.deliveredValue+=net; r.goodReturn+=num(o.goodReturnValue); r.wastage+=num(o.wastageValue); r.unpaid+=Math.max(0,net-num(paidOn.get(o.id))); }
+        else r.out+=1;
+      });
+      db.payments.filter(p=>p.companyId===cid&&p.collectedBy&&men.has(p.collectedBy)&&(!f.deliveryManId||p.collectedBy===f.deliveryManId)&&num(p.amount)>0&&inR(String(p.date||''))).forEach(p=>{ get(String(p.date),p.collectedBy).collected+=num(p.amount); });
+      const out=Array.from(rows.values()).map(r=>Object.assign(r,{sentValue:r2(r.sentValue),deliveredValue:r2(r.deliveredValue),goodReturn:r2(r.goodReturn),wastage:r2(r.wastage),collected:r2(r.collected),unpaid:r2(r.unpaid)}));
+      out.sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name));
+      return clone(out);
+    },
     batchReport(from, to) {
       const u=currentUserRaw(); if(!u||!u.companyId||!['owner','operator'].includes(u.role)) throw new StoreError('forbidden');
       const inR=x=>(!from||String(x.date)>=from)&&(!to||String(x.date)<=to);

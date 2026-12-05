@@ -46,6 +46,11 @@
     BAD:     { code: '5400', group: 'expense',   normal: 'dr', en: 'Bad debts written off',              bn: 'অনাদায়ী বকেয়া' }
   };
   const ACCOUNT_IDS = Object.keys(ACCOUNTS);
+  /* Account heads the owner adds himself (a rent expense, commission income, a bank loan ...). Stored per company in `ledgerHeads`; a head id is used as the account id on a journal line.
+     The group decides where it shows on the statements: income / expense go into profit; asset / liability / equity go to the balance sheet. */
+  const HEAD_GROUPS = ['asset', 'liability', 'equity', 'income', 'expense'];
+  const GROUP_NORMAL = { asset: 'dr', expense: 'dr', liability: 'cr', equity: 'cr', income: 'cr' };
+  const headMap = (heads) => { const m = {}; (heads || []).forEach((h) => { m[h.id] = h; }); return m; };
 
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const r2 = (v) => Math.round(num(v) * 100) / 100;
@@ -156,6 +161,12 @@
       if (x.status !== 'unpaid' && x.method) post('utilpay:' + x.id, String(x.paidDate || x.date || x.month + '-01'), 'bill_payment', 'Bill paid: ' + (x.name || ''), [['ACCR', '', num(x.amount), 0], ['CASH', x.method, 0, num(x.amount)]]);
     });
 
+    /* ---- vouchers entered by hand (payment / receipt / journal voucher); a voided voucher posts nothing, so the ledger reverses it ---- */
+    mine('vouchers').forEach((v) => {
+      if (v.status === 'void') return;
+      post('vch:' + v.id, v.date, 'voucher', (v.number || '') + (v.narration ? ' · ' + v.narration : ''), (v.lines || []).map((l) => [l.a, l.s, l.dr, l.cr]), null);
+    });
+
     /* ---- owner, partners, tax, own transfers ---- */
     mine('ownerCapital').forEach((x) => money('oc:' + x.id, x.date, 'capital', 'Capital introduced', x.amount, x.method, 'CAP_IN', '', null, true));
     mine('ownerWithdrawals').forEach((x) => money('ow:' + x.id, x.date, 'drawings', 'Owner withdrawal', x.amount, x.method, 'DRAW', '', null, false));
@@ -254,12 +265,30 @@
   }
   const bal = (t, a) => { const x = t.acct[a]; return x ? x.dr - x.cr : 0; };
 
-  /** Trial balance as at the end of `month`: every account's debit and credit, plus profit for the month. */
-  function trialBalance(entries, month) {
+  /** Adds up the account heads by where they show: net(id) = debit less credit of a head over the period asked.
+      income / expense = the profit side; assets / liabilities = the balance sheet (a head with a balance on the unusual side moves to the other side); equity = credit less debit. */
+  function headBuckets(heads, net) {
+    const o = { income: 0, expense: 0, assets: 0, liabilities: 0, equity: 0 };
+    (heads || []).forEach((h) => {
+      const b = num(net(h.id));
+      if (h.group === 'income') o.income += -b;
+      else if (h.group === 'expense') o.expense += b;
+      else if (h.group === 'asset') { if (b > 0) o.assets += b; else o.liabilities += -b; }
+      else if (h.group === 'liability') { if (b < 0) o.liabilities += -b; else o.assets += b; }
+      else if (h.group === 'equity') o.equity += -b;
+    });
+    return o;
+  }
+
+  /** Trial balance as at the end of `month`: every account's debit and credit, plus profit for the month. `heads` = the company's own account heads. */
+  function trialBalance(entries, month, heads) {
     const end = month + '-31', t = totals(entries, '', end), inMonth = totals(entries, month + '-01', end);
-    const rows = ACCOUNT_IDS.map((a) => {
-      const x = t.acct[a] || { dr: 0, cr: 0 }, net = r2(x.dr - x.cr);
-      return { account: a, code: ACCOUNTS[a].code, group: ACCOUNTS[a].group, dr: r2(x.dr), cr: r2(x.cr), balanceDr: net > 0 ? net : 0, balanceCr: net < 0 ? -net : 0, month: r2(inMonth.acct[a] ? inMonth.acct[a].dr - inMonth.acct[a].cr : 0) };
+    const list = ACCOUNT_IDS.map((a) => ({ id: a, code: ACCOUNTS[a].code, group: ACCOUNTS[a].group })).concat((heads || []).map((h) => ({ id: h.id, code: h.code, group: h.group, nameEn: h.nameEn, nameBn: h.nameBn || h.nameEn })));
+    const rows = list.map((h) => {
+      const a = h.id, x = t.acct[a] || { dr: 0, cr: 0 }, net = r2(x.dr - x.cr);
+      const row = { account: a, code: h.code, group: h.group, dr: r2(x.dr), cr: r2(x.cr), balanceDr: net > 0 ? net : 0, balanceCr: net < 0 ? -net : 0, month: r2(inMonth.acct[a] ? inMonth.acct[a].dr - inMonth.acct[a].cr : 0) };
+      if (h.nameEn) { row.nameEn = h.nameEn; row.nameBn = h.nameBn; }
+      return row;
     }).filter((r) => r.dr || r.cr);
     const totalDr = r2(sum(rows, (r) => r.balanceDr)), totalCr = r2(sum(rows, (r) => r.balanceCr));
     return { month, rows, totalDr, totalCr, balanced: Math.abs(totalDr - totalCr) < 0.01 };
@@ -267,12 +296,13 @@
 
   /** THE source of the Income Statement and Balance Sheet: every figure is read from the ledger, nothing is calculated from the records.
       Income = the month's movement; balance = cumulative to month end. Returns the full set of fields the statements show. */
-  function figures(entries, month) {
+  function figures(entries, month, heads) {
     const end = month + '-31', cum = totals(entries, '', end), mon = totals(entries, month + '-01', end);
+    const hb = (t) => headBuckets(heads, (id) => bal(t, id)), hMon = hb(mon), hCum = hb(cum);   // the owner's own heads
     const cr = (t, a) => -bal(t, a), dr = (t, a) => bal(t, a);
     const grossSales = cr(mon, 'SALES'), discounts = dr(mon, 'DISC'), oldReturns = dr(mon, 'SRET'), netSales = grossSales - discounts - oldReturns, cogs = dr(mon, 'COGS'), wastage = dr(mon, 'WASTE');
     const salaries = dr(mon, 'SAL'), utilities = dr(mon, 'UTIL'), depreciation = dr(mon, 'DEP'), badDebts = dr(mon, 'BAD');
-    const profitOf = (t) => cr(t, 'SALES') - dr(t, 'DISC') - dr(t, 'SRET') - dr(t, 'COGS') - dr(t, 'WASTE') - dr(t, 'SAL') - dr(t, 'UTIL') - dr(t, 'DEP') - dr(t, 'BAD');
+    const profitOf = (t) => cr(t, 'SALES') - dr(t, 'DISC') - dr(t, 'SRET') - dr(t, 'COGS') - dr(t, 'WASTE') - dr(t, 'SAL') - dr(t, 'UTIL') - dr(t, 'DEP') - dr(t, 'BAD') + (t === mon ? hMon.income - hMon.expense : hCum.income - hCum.expense);
     // each bill of the month, net of any reversal (grouped by the record it came from)
     const bills = {};
     entries.forEach((e) => { if (e.date < month + '-01' || e.date > end || String(e.ref).indexOf('utilacc:') !== 0) return; const u = e.lines.reduce((n, l) => n + (l.a === 'UTIL' ? l.dr - l.cr : 0), 0); bills[e.ref] = (bills[e.ref] || 0) + u; });
@@ -292,17 +322,18 @@
       prepaidExpenses: Math.max(0, -accr), accruedExpenses: Math.max(0, accr),
       fixedCost, fixedNet, accumulatedDepreciation: accDep, vatOutput: cr(cum, 'VAT'), vatInput: dr(cum, 'VATIN'), vatPayable: Math.max(0, vatNet), vatRecoverable: Math.max(0, -vatNet),
       capitalOpening: cr(cum, 'CAP_OPEN'), capitalIntroduced: cr(cum, 'CAP_IN'), capital: cr(cum, 'CAP_OPEN') + cr(cum, 'CAP_IN'),
-      retained, distributions: dr(cum, 'DIST'), drawings: dr(cum, 'DRAW')
+      retained, distributions: dr(cum, 'DIST'), drawings: dr(cum, 'DRAW'),
+      otherAssets: hCum.assets, otherLiabilities: hCum.liabilities, otherEquity: hCum.equity
     };
-    balance.totalAssets = balance.cashTotal + balance.receivables + balance.supplierReceivables + balance.inventory + balance.inTransit + balance.empAdvances + balance.prepaidExpenses + balance.fixedNet + balance.vatRecoverable;
-    balance.totalLiabilities = balance.payables + balance.vatPayable + balance.customerAdvances + balance.accruedExpenses;
-    balance.totalEquity = balance.capital + retained - balance.distributions - balance.drawings;
+    balance.totalAssets = balance.cashTotal + balance.receivables + balance.supplierReceivables + balance.inventory + balance.inTransit + balance.empAdvances + balance.prepaidExpenses + balance.fixedNet + balance.vatRecoverable + balance.otherAssets;
+    balance.totalLiabilities = balance.payables + balance.vatPayable + balance.customerAdvances + balance.accruedExpenses + balance.otherLiabilities;
+    balance.totalEquity = balance.capital + retained - balance.distributions - balance.drawings + balance.otherEquity;
     balance.totalLiabilitiesEquity = balance.totalLiabilities + balance.totalEquity;
     balance.check = r2(balance.totalAssets - balance.totalLiabilities - balance.totalEquity);   // must be 0: the ledger always balances, so anything else is a bug
     balance.balanced = Math.abs(balance.check) < 0.01;
-    const totalExpenses = salaries + utilities + depreciation + badDebts + wastage;
+    const otherIncome = hMon.income, otherExpenses = hMon.expense, totalExpenses = salaries + utilities + depreciation + badDebts + wastage + otherExpenses;
     const vatInput = sum(entries.filter((e) => e.date >= month + '-01' && e.date <= end), (e) => sum(e.lines, (l) => (l.a === 'VATIN' ? l.dr - l.cr : 0)));
-    const income = { month, vatInput, grossSales, discounts, oldReturns, netSales, vatCollected, cogs, grossProfit: netSales - cogs, wastage, salaries, utilities, depreciation, badDebts, totalExpenses, netProfit: profitOf(mon), utilityLines };
+    const income = { month, vatInput, grossSales, discounts, oldReturns, netSales, vatCollected, cogs, grossProfit: netSales - cogs, wastage, salaries, utilities, depreciation, badDebts, otherIncome, otherExpenses, totalExpenses, netProfit: profitOf(mon), utilityLines };
     const rr = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
     return { income: rr(income), balance: rr(balance) };
   }
@@ -332,15 +363,15 @@
   }
 
   /** Control table: the ledger (which the statements read) against an independent calculation from the records (`report` = recordFigures() in store.js). The records calculation does not feed any statement. Each row: { key, group, report, journal, diff, ok }. */
-  function reconcile(entries, report, month) {
-    const j = figures(entries, month), rows = [];
+  function reconcile(entries, report, month, heads) {
+    const j = figures(entries, month, heads), rows = [];
     const add = (group, key, rep, jou) => { const diff = r2(jou - rep); rows.push({ key, group, report: r2(rep), journal: r2(jou), diff, ok: Math.abs(diff) <= TOLERANCE }); };
     const ri = report.income, rb = report.balance, ji = j.income, jb = j.balance;
-    [['grossSales', 'grossSales'], ['discounts', 'discounts'], ['cogs', 'cogs'], ['wastage', 'wastage'], ['salaries', 'salaries'], ['utilities', 'utilities'], ['depreciation', 'depreciation'], ['badDebts', 'badDebts'], ['netProfit', 'netProfit']]
+    [['grossSales', 'grossSales'], ['otherIncome', 'otherIncome'], ['otherExpenses', 'otherExpenses'], ['discounts', 'discounts'], ['cogs', 'cogs'], ['wastage', 'wastage'], ['salaries', 'salaries'], ['utilities', 'utilities'], ['depreciation', 'depreciation'], ['badDebts', 'badDebts'], ['netProfit', 'netProfit']]
       .forEach(([k]) => add('income', k, num(ri[k]), num(ji[k])));
     add('income', 'netSales', num(ri.netSales), num(ji.netSales) + num(ji.oldReturns));   // the records calculation never took old-sale returns off sales; compare before them
     add('income', 'oldReturns', 0, num(ji.oldReturns));
-    ['cashTotal', 'vatPayable', 'vatRecoverable', 'receivables', 'customerAdvances', 'supplierReceivables', 'payables', 'inventory', 'inTransit', 'empAdvances', 'prepaidExpenses', 'accruedExpenses', 'fixedNet', 'vatPayable', 'capital', 'retained', 'distributions', 'drawings', 'totalAssets', 'totalLiabilities', 'totalEquity']
+    ['cashTotal', 'vatPayable', 'vatRecoverable', 'receivables', 'customerAdvances', 'supplierReceivables', 'payables', 'inventory', 'inTransit', 'empAdvances', 'prepaidExpenses', 'accruedExpenses', 'fixedNet', 'vatPayable', 'capital', 'retained', 'distributions', 'drawings', 'otherAssets', 'otherLiabilities', 'otherEquity', 'totalAssets', 'totalLiabilities', 'totalEquity']
       .forEach((k) => add('balance', k, num(rb[k]), num(jb[k])));
     (rb.cash || []).forEach((c) => { const x = jb.cash.find((y) => y.method === c.method); add('cash', 'cash:' + c.method, num(c.balance), x ? x.balance : 0); });
     jb.cash.forEach((x) => { if (!(rb.cash || []).some((c) => c.method === x.method)) add('cash', 'cash:' + x.method, 0, x.balance); });
@@ -357,5 +388,5 @@
     return out.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
   }
 
-  global.DealerJournal = { VERSION, TOLERANCE, ACCOUNTS, ACCOUNT_IDS, generate, sync, liveEntries, totals, trialBalance, figures, vatReturn, reconcile, dueGaps };
+  global.DealerJournal = { VERSION, TOLERANCE, ACCOUNTS, ACCOUNT_IDS, HEAD_GROUPS, GROUP_NORMAL, headMap, headBuckets, generate, sync, liveEntries, totals, trialBalance, figures, vatReturn, reconcile, dueGaps };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -94,6 +94,11 @@
 
   const blankCompany = () => ({ code: '', nameEn: '', nameBn: '', logo: '', address: '', addressBn: '', phone: '', email: '', printLanguage: 'bn', paymentMethods: ['cash'] });
   const blankOwner = () => ({ mode: 'new', userId: '', name: '', nameBn: '', phone: '', password: '' });
+  /** Fixed first words of ledger memos (English, longest first) and the text key that translates them. Used by jrMemo() to show the Journal in Bangla. */
+  const JR_MEMO = [['Salary advance', 'jm_salary_advance'], ['Salary paid', 'jm_salary_paid'], ['Salary', 'jm_salary'], ['Opening balance', 'jm_opening_balance'], ['Opening due', 'jm_opening_due'], ['Opening payable', 'jm_opening_payable'], ['Opening stock', 'jm_opening_stock'],
+    ['Old-sale return', 'jm_old_return'], ['Old-sale wastage', 'jm_old_wastage'], ['Out for delivery', 'jm_out_for_delivery'], ['Bad debt written off', 'jm_bad_debt'], ['Customer refund', 'jm_refund'], ['Refund from supplier', 'jm_supplier_refund'], ['Supplier payment', 'jm_supplier_payment'],
+    ['Return to supplier', 'jm_supplier_return'], ['Stock added', 'jm_stock_added'], ['Fixed asset', 'jm_fixed_asset'], ['Bill paid', 'jm_bill_paid'], ['Capital introduced', 'jm_capital'], ['Owner withdrawal', 'jm_withdrawal'], ['Partner payout', 'jm_payout'], ['VAT paid', 'jm_vat_paid'],
+    ['Depreciation', 'jm_depreciation'], ['Collection', 'jm_collection'], ['Purchase', 'jm_purchase'], ['Wastage', 'jm_wastage'], ['Sale', 'jm_sale']];
 
   function resizeLogo(file) {
     return new Promise((resolve, reject) => {
@@ -313,10 +318,10 @@
 
         loginForm: { phone: '', password: '' }, loginError: '',
         ordExp: {}, ordMenu: {}, dxSel: null, filtersOpen: false, focusOrderId: null, saleAdjOrder: null, saleAdjForm: null, query: '', statusFilter: 'all', areaFilter: 'all', methodFilter: 'all', stockFilter: 'all', stkFilter: 'all', pendingNav: null, stkShowEmpty: false, movView: null, navClosed: (() => { try { const v = JSON.parse(localStorage.getItem('dealerApp.navClosed') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(), osForm: { date: '', rows: {} }, osQ: '', initForm: {}, adjForm: {}, adjBatchId: '',
-        dateFrom: '', dateTo: '', reportType: 'stock', reportQuery: '', payTab: 'transfers', obEdit: false, reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
+        dateFrom: '', dateTo: '', reportType: 'stock', reportQuery: '', reportDriver: 'all', payTab: 'transfers', obEdit: false, reportPeriod: 'daily', reportFrom: Store.localDate(), reportTo: Store.localDate(),
         menuOpen: false,
         modal: null, // 'company' | 'owner' | 'confirm' | operational forms
-        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), vrMonth:Store.localDate().slice(0,7), vr:null, jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
+        productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), vrMonth:Store.localDate().slice(0,7), vr:null, jrTab:'entries', jr:null, jrHeads:[], jrVouchers:[], voucherForm:{type:'payment',date:Store.localDate(),method:'cash',narration:'',lines:[]}, headForm:{}, voidForm:{}, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
         orderForm: {editId:'',customerId:'',date:Store.localDate(),items:[],discount:0,discountMode:'percent',vat:0,vatMode:'percent',note:''}, orderQ:'', orderAdj:false,
         ds:{date:'',drivers:[],loaded:false}, planPg:{day:'',sel:{},driverId:''}, replanRow:null, replanForm:{driverId:'',on:''}, startRow:null, startPick:{}, outNow:[], dispatchOrder:null, dispatchDriverId:'', dispatchLines:[], dispatchOn:'', planOpen:false, planForm:{from:'',to:'',driverId:''}, plan:null, cancelOrderRow:null, cancelReason:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
         form: blankCompany(), editingId: null,
@@ -463,6 +468,8 @@
             ['supplier',bn?'সরবরাহকারী লেজার ও বকেয়া':'Supplier Ledger & Payable'],
             ['salesman',bn?'সেলস রিপ্রেজেন্টেটিভ পারফরম্যান্স':'Sales Representative Performance'],
             ['delivery',bn?'ডেলিভারি ম্যান রিকনসিলিয়েশন':'Delivery Man Reconciliation'],
+            ['delivery_plan',bn?'ডেলিভারি প্ল্যান (পণ্য অনুযায়ী)':'Delivery Plan (product-wise)'],
+            ['delivery_summary',bn?'ডেলিভারি সামারি (দিন ও ডেলিভারি ম্যান অনুযায়ী)':'Delivery Summary (by day and delivery man)'],
             ['collection',bn?'কাস্টমার কালেকশন ও বকেয়া':'Customer Collection & Due'],
             ['sales',bn?'দৈনিক বিক্রয় ও VAT/Discount':'Daily Sales & VAT/Discount'],
             ['wastage',bn?'অপচয় ও ক্ষতি':'Wastage & Damage'],
@@ -480,7 +487,9 @@
           if(period==='monthly') from=new Date(d.getFullYear(),d.getMonth(),1);
           this.reportFrom=iso(from); this.reportTo=iso(to);
         },
-        reportInRange(date) { return (!date || (date>=this.reportFrom && date<=this.reportTo)); },
+        /** The report period with a reversed range put the right way round (From later than To would show nothing). */
+        reportBounds() { let f=this.reportFrom||'', t=this.reportTo||''; if(f&&t&&f>t) [f,t]=[t,f]; return [f,t]; },
+        reportInRange(date) { const [f,t]=this.reportBounds(); return (!date || ((!f||date>=f) && (!t||date<=t))); },
         reportRows() {
           const d=this.data, money=n=>Number(n||0), users=d.users||[], products=d.products||[], customers=d.customers||[];
           const settlementsIn=(d.settlements||[]).filter(s=>this.reportInRange(s.date)), orders=(d.orders||[]).filter(o=>this.reportInRange(o.date)), payments=(d.payments||[]).filter(p=>this.reportInRange(p.date));
@@ -490,6 +499,9 @@
           const lineCogs=it=>it.cost!=null?money(it.cost):money(it.acceptedQty??it.qty)*unitCost(it.productId);
           const lineWaste=it=>it.wasteCost!=null?money(it.wasteCost):money(it.wastageQty)*unitCost(it.productId);
           const stockValue=p=>{const bs=(d.batches||[]).filter(b=>b.productId===p.id);return bs.length?bs.reduce((n,b)=>n+money(b.remaining)*money(b.unitCost),0):money(p.stock)*unitCost(p.id);};
+          // a cancelled order is never a sale; only a delivered order has sold goods and cost (same rule as the ledger and the product-wise report)
+          const live=orders.filter(o=>o.status!=='cancelled'), delivered=orders.filter(o=>o.status==='delivered');
+          const [rFrom,rTo]=this.reportBounds();
           let rows=[], columns=[];
           switch(this.reportType) {
             case 'stock':
@@ -513,7 +525,7 @@
               break;}
             case 'batch_profit':
               columns=['SKU','Product','Batch','Received','Unit cost','Qty in','Sold','Left','Revenue','COGS','Wastage loss','Profit / (Loss)'];
-              rows=Store.batchReport(this.reportFrom,this.reportTo).filter(r=>r.soldQty>0||r.wasteQty>0).map(r=>[r.sku,this.lang==='bn'?r.nameBn:r.nameEn,r.batchNo,r.date,r.unitCost,r.qtyIn,r.soldQty,r.remaining,r.revenue,r.cogs,r.wasteCost,r.profit]);
+              rows=Store.batchReport(rFrom,rTo).filter(r=>r.soldQty>0||r.wasteQty>0).map(r=>[r.sku,this.lang==='bn'?r.nameBn:r.nameEn,r.batchNo,r.date,r.unitCost,r.qtyIn,r.soldQty,r.remaining,r.revenue,r.cogs,r.wasteCost,r.profit]);
               break;
             case 'supplier':
               columns=['Supplier','Opening due','Purchases','Payments','Returns','Refunds','Payable','Receivable'];
@@ -521,19 +533,30 @@
               break;
             case 'salesman':
               columns=['Sales Representative','Orders','Gross sales','Discount','VAT','Net sales','Collected'];
-              rows=users.filter(u=>u.role==='salesman').map(u=>{const os=orders.filter(o=>o.salesmanId===u.id),ps=payments.filter(p=>os.some(o=>o.id===p.orderId));return [this.pname(u),os.length,os.reduce((n,o)=>n+money(o.subtotal),0),os.reduce((n,o)=>n+money(o.discount),0),os.reduce((n,o)=>n+money(o.vat),0),os.reduce((n,o)=>n+money(o.netBill??o.total),0),ps.reduce((n,p)=>n+money(p.amount),0)];});
+              rows=users.filter(u=>u.role==='salesman').map(u=>{const os=live.filter(o=>o.salesmanId===u.id),ps=payments.filter(p=>os.some(o=>o.id===p.orderId));return [this.pname(u),os.length,os.reduce((n,o)=>n+money(o.subtotal),0),os.reduce((n,o)=>n+money(o.discount),0),os.reduce((n,o)=>n+money(o.vat),0),os.reduce((n,o)=>n+money(o.netBill??o.total),0),ps.reduce((n,p)=>n+money(p.amount),0)];});
               break;
             case 'delivery':
               columns=['Delivery Man','Orders','Accepted value','Good return','Wastage','Collected'];
               rows=users.filter(u=>u.role==='delivery').map(u=>{const os=orders.filter(o=>o.deliveryManId===u.id&&o.status==='delivered');return [this.pname(u),os.length,os.reduce((n,o)=>n+(o.items||[]).reduce((a,it)=>a+money(it.acceptedQty??it.qty)*money(it.price),0),0),os.reduce((n,o)=>n+money(o.goodReturnValue),0),os.reduce((n,o)=>n+money(o.wastageValue),0),payments.filter(p=>p.collectedBy===u.id).reduce((n,p)=>n+money(p.amount),0)];});
               break;
+            case 'delivery_plan': {
+              /* flat copy of the plan report for the CSV: the summary first, then each delivery man (the screen shows them as separate tables) */
+              const bnp=this.lang==='bn', pr=this.planReport();
+              columns=[bnp?'ডেলিভারি ম্যান':'Delivery Man',bnp?'পণ্য':'Product',bnp?'একক':'Unit',bnp?'পরিমাণ':'Quantity'];
+              rows=pr.summary.map(r=>[bnp?'সব ডেলিভারি ম্যান (মোট)':'All delivery men (summary)',r.name,r.unit,r.qty])
+                .concat(pr.drivers.flatMap(m=>m.rows.map(r=>[m.name,r.name,r.unit,r.qty])));
+              break; }
+            case 'delivery_summary':
+              columns=['Date','Delivery Man','Orders sent','Delivered','Still out','Sent value','Delivered value','Good return','Wastage','Collected','Unpaid'];
+              try { rows=Store.deliverySummary({from:rFrom,to:rTo}).map(r=>[r.date,this.lang==='bn'?(r.nameBn||r.name):r.name,r.sent,r.delivered,r.out,r.sentValue,r.deliveredValue,r.goodReturn,r.wastage,r.collected,r.unpaid]); } catch(e) { rows=[]; }
+              break;
             case 'collection':
               columns=['Customer','Phone','Opening/current due','Collected in period'];
-              rows=customers.map(c=>[this.loc(c,'shopEn','shopBn'),c.phone,money(c.due),payments.filter(p=>p.customerId===c.id).reduce((n,p)=>n+money(p.amount),0)]);
+              rows=customers.filter(c=>!c.walkIn).map(c=>[this.loc(c,'shopEn','shopBn'),c.phone,money(c.due),payments.filter(p=>p.customerId===c.id).reduce((n,p)=>n+money(p.amount),0)]);
               break;
             case 'sales':
               columns=['Date','Orders','Subtotal','Discount','VAT','Net sales','Paid'];
-              rows=[...new Set(orders.map(o=>o.date))].sort().map(date=>{const os=orders.filter(o=>o.date===date);return [date,os.length,os.reduce((n,o)=>n+money(o.subtotal),0),os.reduce((n,o)=>n+money(o.discount),0),os.reduce((n,o)=>n+money(o.vat),0),os.reduce((n,o)=>n+money(o.netBill??o.total),0),payments.filter(p=>os.some(o=>o.id===p.orderId)).reduce((n,p)=>n+money(p.amount),0)];});
+              rows=[...new Set(live.map(o=>o.date))].sort().map(date=>{const os=live.filter(o=>o.date===date);return [date,os.length,os.reduce((n,o)=>n+money(o.subtotal),0),os.reduce((n,o)=>n+money(o.discount),0),os.reduce((n,o)=>n+money(o.vat),0),os.reduce((n,o)=>n+money(o.netBill??o.total),0),payments.filter(p=>os.some(o=>o.id===p.orderId)).reduce((n,p)=>n+money(p.amount),0)];});
               break;
             case 'wastage':
               columns=['Date','Order','Customer','Product','Wastage qty','Wastage loss'];
@@ -542,32 +565,50 @@
               break;
             case 'cashbook': {
               columns=['Date','Type','Details','In','Out','Balance'];
-              try { const acct=this.reportAccount||((this.pocketRows()[0]||{}).method)||'cash', cb=Store.cashBook(acct,this.reportFrom,this.reportTo); rows=cb.rows.map(r=>[r.date,r.type,r.details,r.in||'',r.out||'',r.balance]); } catch(e) { rows=[]; }
+              try { const acct=this.reportAccount||((this.pocketRows()[0]||{}).method)||'cash', cb=Store.cashBook(acct,rFrom,rTo); rows=cb.rows.map(r=>[r.date,r.type,r.details,r.in||'',r.out||'',r.balance]); } catch(e) { rows=[]; }
               break; }
             case 'aging_customer': case 'aging_supplier': {
               columns=[this.reportType==='aging_customer'?'Customer':'Supplier','Phone','0–30 days','31–60 days','61–90 days','Over 90 days','Total','Advance / credit'];
-              try { rows=Store.agingReport(this.reportType==='aging_customer'?'customer':'supplier',this.reportTo).map(r=>[this.lang==='bn'?r.nameBn:r.name,r.phone,r.b[0],r.b[1],r.b[2],r.b[3],r.total,r.advance]); } catch(e) { rows=[]; }
+              try { rows=Store.agingReport(this.reportType==='aging_customer'?'customer':'supplier',rTo).map(r=>[this.lang==='bn'?r.nameBn:r.name,r.phone,r.b[0],r.b[1],r.b[2],r.b[3],r.total,r.advance]); } catch(e) { rows=[]; }
               break; }
             case 'profit':
               columns=['Date','Net sales ex-VAT','COGS','Wastage loss','Profit / (Loss)'];
               /* old-sale return / wastage from delivery settlements: sales reversed by the credited amount; returned stock reverses its cost */
-              rows=[...new Set(orders.map(o=>o.date).concat(settlementsIn.map(s=>s.date)))].sort().map(date=>{const os=orders.filter(o=>o.date===date), ss=settlementsIn.filter(s=>s.date===date);const adj=ss.flatMap(s=>s.adjustments||[]);const net=os.reduce((n,o)=>n+Math.max(0,money(o.netBill??o.total)-money(o.vat)),0)-adj.reduce((n,x)=>n+money(x.amount),0);const cogs=os.reduce((n,o)=>n+(o.items||[]).reduce((a,it)=>a+lineCogs(it),0),0)-adj.filter(x=>x.kind==='return').reduce((n,x)=>n+money(x.cost),0);const loss=os.reduce((n,o)=>n+(o.items||[]).reduce((a,it)=>a+lineWaste(it),0),0);return [date,net,cogs,loss,net-cogs-loss];});
+              rows=[...new Set(delivered.map(o=>o.date).concat(settlementsIn.map(s=>s.date)))].sort().map(date=>{const os=delivered.filter(o=>o.date===date), ss=settlementsIn.filter(s=>s.date===date);const adj=ss.flatMap(s=>s.adjustments||[]);const net=os.reduce((n,o)=>n+Math.max(0,money(o.netBill??o.total)-money(o.vat)),0)-adj.reduce((n,x)=>n+money(x.amount),0);const cogs=os.reduce((n,o)=>n+(o.items||[]).reduce((a,it)=>a+lineCogs(it),0),0)-adj.filter(x=>x.kind==='return').reduce((n,x)=>n+money(x.cost),0);const loss=os.reduce((n,o)=>n+(o.items||[]).reduce((a,it)=>a+lineWaste(it),0),0);return [date,net,cogs,loss,net-cogs-loss];});
               break;
           }
           if(this.lang==='bn') {
-            const labels={'Status':'অবস্থা','Date':'তারিখ','Type':'ধরন','Details':'বিবরণ','In':'জমা','Out':'খরচ','Balance':'স্থিতি','Phone':'ফোন','0–30 days':'০–৩০ দিন','31–60 days':'৩১–৬০ দিন','61–90 days':'৬১–৯০ দিন','Over 90 days':'৯০ দিনের বেশি','Total':'মোট','Advance / credit':'অগ্রিম / ক্রেডিট','Customer':'গ্রাহক','SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Refunds':'ফেরত পাওয়া','Receivable':'সরবরাহকারীর কাছে পাওনা','Returns':'ফেরত','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
+            const labels={'Status':'অবস্থা','Date':'তারিখ','Type':'ধরন','Details':'বিবরণ','In':'জমা','Out':'খরচ','Balance':'স্থিতি','Phone':'ফোন','0–30 days':'০–৩০ দিন','31–60 days':'৩১–৬০ দিন','61–90 days':'৬১–৯০ দিন','Over 90 days':'৯০ দিনের বেশি','Total':'মোট','Advance / credit':'অগ্রিম / ক্রেডিট','Customer':'গ্রাহক','SKU':'কোড','Product':'পণ্য','Unit':'একক','Stock':'স্টক','Reorder level':'পুনঃঅর্ডার সীমা','Stock value':'স্টক মূল্য','Supplier':'সরবরাহকারী','Opening due':'প্রারম্ভিক বকেয়া','Purchases':'ক্রয়','Payments':'পরিশোধ','Payable':'পরিশোধযোগ্য','Refunds':'ফেরত পাওয়া','Receivable':'সরবরাহকারীর কাছে পাওনা','Returns':'ফেরত','Sales Representative':'সেলস রিপ্রেজেন্টেটিভ','Orders':'অর্ডার','Gross sales':'মোট বিক্রয়','Discount':'ছাড়','VAT':'ভ্যাট','Net sales':'নেট বিক্রয়','Collected':'আদায়','Delivery Man':'ডেলিভারি ম্যান','Orders sent':'পাঠানো অর্ডার','Delivered':'ডেলিভারি হয়েছে','Still out':'এখনও বাইরে','Sent value':'পাঠানো মূল্য','Delivered value':'ডেলিভারি মূল্য','Unpaid':'বাকি','Accepted value':'গৃহীত পণ্যের মূল্য','Good return':'ভালো ফেরত','Wastage':'অপচয়','Customer':'গ্রাহক','Phone':'ফোন','Opening/current due':'বর্তমান বকেয়া','Collected in period':'সময়ে আদায়','Date':'তারিখ','Subtotal':'সাবটোটাল','Paid':'পরিশোধিত','Order':'অর্ডার','Wastage qty':'অপচয়ের পরিমাণ','Wastage loss':'অপচয় ক্ষতি','Net sales ex-VAT':'ভ্যাট বাদে নেট বিক্রয়','COGS':'বিক্রিত পণ্যের ব্যয়','Batch':'ব্যাচ','Margin':'মার্জিন','Received':'প্রাপ্তির তারিখ','Expiry':'মেয়াদ','Qty in':'আসা পরিমাণ','Left':'অবশিষ্ট','Unit cost':'প্রতি ইউনিট খরচ','Sold':'বিক্রিত','Revenue':'বিক্রয়','Profit / (Loss)':'লাভ / (ক্ষতি)'};
             columns=columns.map(c=>labels[c]||c);
           }
           // columns that hold counts/quantities (shown as plain numbers, not as taka)
-          const qty={product_profit:[2],stock:[3,4],batch_stock:[5,6],batch_profit:[5,6,7],salesman:[1],delivery:[1],sales:[1],wastage:[4]}[this.reportType]||[];
+          const qty={product_profit:[2],stock:[3,4],batch_stock:[5,6],batch_profit:[5,6,7],salesman:[1],delivery:[1],delivery_summary:[2,3,4],delivery_plan:[3],sales:[1],wastage:[4]}[this.reportType]||[];
           return {columns,rows,qty};
         },
         /** Reports grouped for the left-hand list (Sales, Stock, Money, People, Profit). Only reports this role can open. */
         reportGroups() {
           const bn = this.lang === 'bn', by = Object.fromEntries(this.reportDefinitions().map((d) => [d.id, d.name]));
-          const G = [[bn ? 'বিক্রয়' : 'Sales', ['sales', 'collection']], [bn ? 'স্টক' : 'Stock', ['stock', 'batch_stock', 'wastage']], [bn ? 'টাকা' : 'Money', ['cashbook', 'supplier', 'aging_customer', 'aging_supplier']], [bn ? 'মানুষ' : 'People', ['salesman', 'delivery']], [bn ? 'লাভ' : 'Profit', ['profit', 'product_profit', 'batch_profit']]];
+          const G = [[bn ? 'বিক্রয়' : 'Sales', ['sales', 'collection']], [bn ? 'স্টক' : 'Stock', ['stock', 'batch_stock', 'wastage']], [bn ? 'টাকা' : 'Money', ['cashbook', 'supplier', 'aging_customer', 'aging_supplier']], [bn ? 'মানুষ' : 'People', ['delivery_plan', 'salesman', 'delivery', 'delivery_summary']], [bn ? 'লাভ' : 'Profit', ['profit', 'product_profit', 'batch_profit']]];
           return G.map((g) => ({ title: g[0], items: g[1].filter((id) => by[id]).map((id) => ({ id, name: by[id] })) })).filter((g) => g.items.length);
         },
+        /** Delivery Plan report: how much of each product is planned / out for delivery in the period. Summary of all products first, then one table per delivery man.
+            Uses the report period and the delivery-man filter; the search box matches a product or a delivery man. */
+        planReport() {
+          void this.data.orders;   // re-run when the data is refreshed
+          const [f,t]=this.reportBounds(), id=this.reportDriver, q=(this.reportQuery||'').trim().toLowerCase();
+          let p=null; try { p=Store.deliveryPlan({from:f,to:t,deliveryManId:(!id||id==='all')?'':id}); } catch(e) { p=null; }
+          if(!p) return {orders:0,summary:[],drivers:[]};
+          const hit=(r)=>!q||r.name.toLowerCase().includes(q);
+          const drivers=p.drivers.map(m=>{ const name=this.driverName(m.deliveryManId), all=this.planProducts(m.products), mine=!q||name.toLowerCase().includes(q);
+            return {deliveryManId:m.deliveryManId,name,orders:m.orders,rows:mine?all:all.filter(hit)}; }).filter(m=>m.rows.length).sort((a,b)=>a.name.localeCompare(b.name));
+          return {orders:p.orders,summary:this.planProducts(p.products).filter(hit),drivers};
+        },
+        s2ReportDriver() {
+          const all=[{id:'all',text:this.bl('All delivery men','সব ডেলিভারি ম্যান')}].concat((this.data.users||[]).filter(x=>x.role==='delivery').map(u=>({id:u.id,text:this.pname(u)})));
+          return this.s2Field(this,'reportDriver',all,{label:this.bl('Delivery Man','ডেলিভারি ম্যান'),placeholder:this.bl('Delivery Man','ডেলিভারি ম্যান'),search:false});
+        },
+        /** One day for the report (Today / Tomorrow buttons of the Delivery Plan report). */
+        setReportDay(k) { const d=this.dispatchDay(k); this.reportPeriod='custom'; this.reportFrom=d; this.reportTo=d; },
         setReportType(id) { this.reportType = id; this.reportQuery = ''; },
         s2ReportType() {
           return this.s2Field(this, 'reportType', this.reportDefinitions().map((d) => ({ id: d.id, text: d.name })), { label: this.bl('Report', 'রিপোর্ট'), search: false, onSet: () => { this.reportQuery = ''; } });
@@ -579,19 +620,29 @@
           const data = r.rows.filter((row) => !isTotal(row));
           const shown = q ? data.filter((row) => row.join(' ').toLowerCase().includes(q)) : r.rows;
           const shownData = shown.filter((row) => !isTotal(row));
-          const SUM = { stock: [3, 5], batch_stock: [6, 8], product_profit: [3, 4, 6], batch_profit: [8, 9, 11], supplier: [2, 3, 6], salesman: [2, 5, 6], delivery: [1, 5], collection: [2, 3], sales: [2, 5, 6], wastage: [4, 5], cashbook: [3, 4], aging_customer: [6, 5, 2], aging_supplier: [6, 5, 2], profit: [1, 2, 4] };
+          const SUM = { stock: [3, 5], batch_stock: [6, 8], product_profit: [3, 4, 6], batch_profit: [8, 9, 11], supplier: [2, 3, 6], salesman: [2, 5, 6], delivery: [1, 5], delivery_summary: [2, 6, 9, 3, 4, 5, 7, 8, 10], collection: [2, 3], sales: [2, 5, 6], wastage: [4, 5], cashbook: [3, 4], aging_customer: [6, 5, 2], aging_supplier: [6, 5, 2], profit: [1, 2, 4] };
           const cols = SUM[this.reportType] || [];
           const fmt = (i, v) => (r.qty.includes(i) ? this.n(v) : this.taka(v));
           const sum = (i) => shownData.reduce((a, row) => a + (typeof row[i] === 'number' ? row[i] : 0), 0);
           const tiles = [{ l: bn ? 'রেকর্ড' : 'Records', v: this.n(shownData.length) }].concat(cols.slice(0, 3).map((i) => ({ l: r.columns[i], v: fmt(i, sum(i)) })));
-          const foot = this.reportType !== 'product_profit' && cols.length && shownData.length ? r.columns.map((c, i) => (i === 0 ? (bn ? 'মোট' : 'Total') : cols.includes(i) ? fmt(i, sum(i)) : '')) : null;
+          const hasFoot = this.reportType !== 'product_profit' && cols.length && shownData.length;
+          const footNum = hasFoot ? r.columns.map((c, i) => (i === 0 ? (bn ? 'মোট' : 'Total') : cols.includes(i) ? sum(i) : '')) : null;   // numbers, for the CSV
+          const foot = footNum ? footNum.map((v, i) => (typeof v === 'number' ? fmt(i, v) : v)) : null;
           const num = r.columns.map((c, i) => { const v = (shownData.find((row) => row[i] !== '' && row[i] != null) || [])[i]; return typeof v === 'number' || (typeof v === 'string' && /^-?[\d.,]+%$/.test(v)); });
-          return { columns: r.columns, rows: shown, qty: r.qty, tiles, foot, num, count: shownData.length };
+          return { columns: r.columns, rows: shown, qty: r.qty, tiles, foot, footNum, num, count: shownData.length };
         },
+        /** Compact CSV: exactly what the screen shows (search applied, totals row), numbers rounded (money to the paisa, quantities to 3 places) and no spreadsheet formulas. */
         reportExportCsv() {
-          const r=this.reportRows(), quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-          const csv='\uFEFF'+[r.columns,...r.rows].map(row=>row.map(quote).join(',')).join('\r\n');
-          const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='dealer-report-'+this.reportType+'.csv';a.click();URL.revokeObjectURL(url);
+          const v=this.reportView(), [f,t]=this.reportBounds();
+          const cell=(x,i)=>{
+            if(typeof x==='number'){ if(!Number.isFinite(x)) return ''; const k=v.qty.includes(i)?1000:100; return String(Math.round(x*k)/k); }
+            let str=String(x==null?'':x); if(/^[=+\-@\t\r]/.test(str) && !/^-?[\d.,]+%?$/.test(str)) str="'"+str;   // a text cell must never start a formula
+            return '"'+str.replace(/"/g,'""')+'"';
+          };
+          const lines=[v.columns.map((c)=>cell(String(c),-1))].concat(v.rows.map(row=>row.map(cell)));
+          if(v.footNum) lines.push(v.footNum.map(cell));
+          const csv='\uFEFF'+lines.map(r=>r.join(',')).join('\r\n');
+          const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='dealer-report-'+this.reportType+'-'+(f||'start')+(t&&t!==f?'_'+t:'')+'.csv';a.click();URL.revokeObjectURL(url);
         },
         printReport() { window.print(); },
         resetDemo() {
@@ -1847,9 +1898,12 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         /** Add/create action for an empty list. Opens the dialog directly on the page the person is already on. */
         emptyAdd(kind) { ({ shop: () => this.openShop(), product: () => this.openProduct(), supplier: () => this.openSupplier(), order: () => this.openOrder(), po: () => this.openPO(), purchase: () => this.openPurchase() })[kind](); },
         /* ---- double-entry journal (owner) ---- */
-        loadJournal() { this.guard(() => { this.jr = Store.journalOverview(); this.loadJrTab(); }); },
+        loadJournal() { this.guard(() => { this.jr = Store.journalOverview(); this.jrHeads = Store.ledgerHeads(); this.loadJrTab(); }); },
         loadJrTab() {
+          this.jrHeads = Store.ledgerHeads();
           if (this.jrTab === 'entries') this.loadJrEntries();
+          else if (this.jrTab === 'vouchers') this.jrVouchers = Store.vouchers({});
+          else if (this.jrTab === 'heads') this.jrHeads = Store.ledgerHeads();
           else if (this.jrTab === 'trial') this.jrTrial = Store.journalTrialBalance(this.jrMonth);
           else this.jrRec = Store.journalReconcile(this.jrMonth);
         },
@@ -1861,14 +1915,58 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         },
         jrFilterChanged() { this.jrFilter.offset = 0; this.guard(() => this.loadJrEntries()); },
         jrPage(dir) { this.jrFilter.offset = Math.max(0, this.jrFilter.offset + dir * 50); this.guard(() => this.loadJrEntries()); },
-        jrAcct(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? (this.lang === 'bn' ? a.bn : a.en) : id; },
-        jrCode(id) { const a = window.DealerJournal.ACCOUNTS[id]; return a ? a.code : ''; },
+        jrAcct(id) { const a = window.DealerJournal.ACCOUNTS[id]; if (a) return this.lang === 'bn' ? a.bn : a.en; const h = this.jrHeads.find((x) => x.id === id); return h ? (this.lang === 'bn' ? (h.nameBn || h.nameEn) : h.nameEn) : id; },
+        jrCode(id) { const a = window.DealerJournal.ACCOUNTS[id]; if (a) return a.code; const h = this.jrHeads.find((x) => x.id === id); return h ? h.code : ''; },
+        /** The memo of a ledger entry in the current language. The stored memo stays English; only the fixed first words are translated. Voucher text is the owner's own and is never changed. */
+        jrMemo(e) {
+          let m = String(e.memo || ''), pre = '';
+          if (m.indexOf('Reversal: ') === 0) { m = m.slice(10); pre = this.t('jr_reversal_tag') + ': '; }
+          if ((e.kind === 'reversal' ? e.of : e.kind) === 'voucher') return pre + m;
+          const tr = m.match(/^Transfer (\S+) to (\S+)$/);
+          if (tr) return pre + this.t('jm_transfer') + ' ' + this.pmLabel(tr[1]) + ' → ' + this.pmLabel(tr[2]);
+          if (this.lang === 'bn') for (const [en, key] of JR_MEMO) if (m === en || m.indexOf(en + ' ') === 0 || m.indexOf(en + ':') === 0) { m = this.t(key) + m.slice(en.length); break; }
+          return pre + m;
+        },
+        /* ---- account heads and vouchers (owner) ---- */
+        jrActiveHeads() { return this.jrHeads.filter((h) => h.active !== false); },
+        jrHeadName(h) { return this.lang === 'bn' ? (h.nameBn || h.nameEn) : h.nameEn; },
+        jrVoucherLines(v) { return v.lines.map((l) => l.a === 'CASH' ? this.pmLabel(l.s) : (this.lang === 'bn' ? (l.nameBn || l.nameEn) : l.nameEn)).join(', '); },
+        openVoucher(type) {
+          this.errors = {}; this.formError = '';
+          this.voucherForm = { type: type || 'payment', date: Store.localDate(), method: (this.pmItems()[0] || { id: 'cash' }).id, narration: '', lines: [this.voucherBlankLine(), this.voucherBlankLine()] };
+          this.modal = 'voucher';
+        },
+        voucherBlankLine() { return { k: Math.random().toString(36).slice(2), headId: '', amount: '', debit: '', credit: '' }; },
+        addVoucherLine() { this.voucherForm.lines.push(this.voucherBlankLine()); },
+        removeVoucherLine(i) { if (this.voucherForm.lines.length > 1) this.voucherForm.lines.splice(i, 1); },
+        voucherTotals() {
+          const f = this.voucherForm, r2 = (v) => Math.round((Number(v) || 0) * 100) / 100, ls = f.lines || [];
+          if (f.type === 'journal') { const dr = r2(ls.reduce((n, l) => n + (Number(l.debit) || 0), 0)), cr = r2(ls.reduce((n, l) => n + (Number(l.credit) || 0), 0)); return { dr, cr, diff: r2(dr - cr) }; }
+          const t = r2(ls.reduce((n, l) => n + (Number(l.amount) || 0), 0)); return { dr: t, cr: t, diff: 0 };
+        },
+        saveVoucher() {
+          const f = this.voucherForm;
+          const used = f.lines.filter((l) => l.headId || l.amount !== '' || l.debit !== '' || l.credit !== '');   // untouched rows are ignored
+          const lines = used.map((l) => f.type === 'journal' ? { headId: l.headId, debit: l.debit === '' ? 0 : Number(l.debit), credit: l.credit === '' ? 0 : Number(l.credit) } : { headId: l.headId, amount: l.amount === '' ? NaN : Number(l.amount) });
+          this.guard(() => { Store.saveVoucher({ type: f.type, date: f.date, method: f.type === 'journal' ? '' : f.method, narration: f.narration, lines }); this.closeModal(); this.loadJournal(); this.toast('ok_voucher_saved'); });
+        },
+        openVoid(v) { this.errors = {}; this.formError = ''; this.voidForm = { id: v.id, number: v.number, reason: '' }; this.modal = 'voidvoucher'; },
+        saveVoid() { const f = this.voidForm; this.guard(() => { Store.voidVoucher({ id: f.id, reason: f.reason }); this.closeModal(); this.loadJournal(); this.toast('ok_voucher_void'); }); },
+        openHead(h) {
+          this.errors = {}; this.formError = '';
+          this.headForm = h ? { id: h.id, code: h.code, nameEn: h.nameEn, nameBn: h.nameBn, group: h.group, active: h.active !== false, used: !!h.used } : { id: '', code: '', nameEn: '', nameBn: '', group: 'expense', active: true, used: false };
+          this.modal = 'head';
+        },
+        saveHead() { const f = this.headForm; this.guard(() => { Store.saveLedgerHead({ id: f.id || undefined, nameEn: f.nameEn, nameBn: f.nameBn, group: f.group, active: f.active }); this.closeModal(); this.loadJournal(); this.toast('ok_head_saved'); }); },
+        s2VoucherType() { return this.s2Field(this.voucherForm, 'type', ['payment', 'receipt', 'journal'].map((k) => ({ id: k, text: this.t('jv_' + k) })), { label: this.t('jr_v_type'), search: false }); },
+        s2VoucherHead(line) { return this.s2Field(line, 'headId', this.jrActiveHeads().map((h) => ({ id: h.id, text: h.code + ' · ' + this.jrHeadName(h) })), { label: this.t('jr_v_head'), placeholder: this.t('jr_v_pick_head') }); },
+        s2HeadGroup() { return this.s2Field(this.headForm, 'group', window.DealerJournal.HEAD_GROUPS.map((g) => ({ id: g, text: this.t('jg_' + g) })), { label: this.t('jr_h_group'), search: false }); },
         jrSub(l) { if (l.a === 'CASH') return this.pmLabel(l.s); return (this.lang === 'bn' ? (l.sBn || l.sEn) : (l.sEn || l.sBn)) || ''; },
         jrParty(e) { return (this.lang === 'bn' ? (e.partyBn || e.partyEn) : (e.partyEn || e.partyBn)) || ''; },
         jrRowLabel(r) { return r.key.indexOf('cash:') === 0 ? this.pmLabel(r.key.slice(5)) : this.t('jr_row_' + r.key); },
         jrRecRows(group) { return this.jrRec ? this.jrRec.rows.filter((r) => r.group === group) : []; },
         jrShowing() { const a = this.jrTotal ? this.jrFilter.offset + 1 : 0, b = Math.min(this.jrTotal, this.jrFilter.offset + 50); return this.t('jr_showing', { a: this.n(a), b: this.n(b), n: this.n(this.jrTotal) }); },
-        s2JrAccount() { return this.s2Field(this.jrFilter, 'account', [{ id: '*', text: this.t('jr_all_accounts') }].concat(window.DealerJournal.ACCOUNT_IDS.map((id) => ({ id, text: this.jrCode(id) + ' · ' + this.jrAcct(id) }))), { label: this.t('jr_f_account'), onSet: () => this.jrFilterChanged() }); },
+        s2JrAccount() { return this.s2Field(this.jrFilter, 'account', [{ id: '*', text: this.t('jr_all_accounts') }].concat(window.DealerJournal.ACCOUNT_IDS.concat(this.jrHeads.map((h) => h.id)).map((id) => ({ id, text: this.jrCode(id) + ' · ' + this.jrAcct(id) }))), { label: this.t('jr_f_account'), onSet: () => this.jrFilterChanged() }); },
         s2JrKind() { return this.s2Field(this.jrFilter, 'kind', [{ id: '*', text: this.t('jr_all_kinds') }].concat((this.jrKinds || []).map((k) => ({ id: k, text: this.t('jk_' + k) }))), { label: this.t('jr_f_kind'), onSet: () => this.jrFilterChanged() }); },
         /** Generic Select2 config for any form field: x-select2="s2Field(form,'method',items,{label,placeholder,search,onSet})". */
         s2Field(obj, key, items, o = {}) {

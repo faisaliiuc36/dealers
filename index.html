@@ -834,7 +834,7 @@
                   <button type="button" :aria-pressed="reportPeriod===p.id" @click="setReportPeriod(p.id)" x-text="p.label"></button>
                 </template>
               </div>
-              <span class="rp-range" x-text="reportFrom===reportTo ? reportFrom : reportFrom+' — '+reportTo"></span>
+              <span class="rp-range" x-text="reportBounds()[0]===reportBounds()[1] ? reportBounds()[0] : reportBounds()[0]+' — '+reportBounds()[1]"></span>
             </div>
             <div class="grid gap-3 sm:grid-cols-2 rp-custom" x-show="reportPeriod==='custom'">
               <label class="field"><span x-text="lang==='bn'?'শুরুর তারিখ':'From'"></span><input class="input" x-datepicker="dpField($data,'reportFrom')"></label>
@@ -854,15 +854,45 @@
               <div class="rp-main">
                 <div class="rp-pick"><select x-select2="s2ReportType()" data-test="report-picker"></select></div>
                 <label class="field" x-show="reportType==='cashbook'" style="max-width:22rem"><span x-text="t('cb_account')"></span><select class="input" x-model="reportAccount" data-test="cb-account"><template x-for="r in pocketRows()" :key="r.method"><option :value="r.method" x-text="pmLabel(r.method)" :selected="(reportAccount||pocketRows()[0]?.method)===r.method"></option></template></select></label>
+                <div class="grid gap-3 sm:grid-cols-2 rp-planbar" x-show="reportType==='delivery_plan'" data-test="plan-filter">
+                  <div class="field"><span x-text="bl('Delivery Man','ডেলিভারি ম্যান')"></span><select x-select2="s2ReportDriver()"></select></div>
+                  <div class="flex items-end gap-2"><button type="button" class="btn-soft btn-sm" @click="setReportDay('today')" x-text="t('today')"></button><button type="button" class="btn-soft btn-sm" data-test="plan-tomorrow" @click="setReportDay('tomorrow')" x-text="bl('Tomorrow','আগামীকাল')"></button></div>
+                </div>
                 <div class="rp-title"><h2 x-text="reportDefinitions().find(r=>r.id===reportType)?.name"></h2></div>
-                <div class="rp-tiles">
+                <p class="rp-print-range" x-text="reportBounds()[0]===reportBounds()[1] ? reportBounds()[0] : reportBounds()[0]+' — '+reportBounds()[1]"></p>
+                <div class="rp-tiles" x-show="reportType!=='delivery_plan'">
                   <template x-for="t in rr.tiles" :key="t.l"><div class="rp-tile"><p class="rp-tile-l" x-text="t.l"></p><p class="rp-tile-v" x-text="t.v"></p></div></template>
                 </div>
                 <div class="rp-tools">
                   <input class="input rp-search" type="search" x-model="reportQuery" :placeholder="lang==='bn'?'এই রিপোর্টে খুঁজুন':'Search this report'" :aria-label="lang==='bn'?'এই রিপোর্টে খুঁজুন':'Search this report'">
-                  <span class="rp-count" x-text="n(rr.count)+' '+(lang==='bn'?'টি রেকর্ড':'records')"></span>
+                  <span class="rp-count" x-show="reportType!=='delivery_plan'" x-text="n(rr.count)+' '+(lang==='bn'?'টি রেকর্ড':'records')"></span>
                 </div>
-                <div class="rp-table">
+                <div class="rp-plan" x-show="reportType==='delivery_plan'" data-test="plan-report" x-data="{ pr: { orders: 0, summary: [], drivers: [] } }" x-effect="pr = reportType==='delivery_plan' ? planReport() : pr">
+                  <p class="rp-note" x-text="bl('Planned and out-for-delivery orders, by planned delivery day. Delivered orders are not counted.','প্ল্যান করা ও ডেলিভারিতে থাকা অর্ডার, ডেলিভারির দিন অনুযায়ী। ডেলিভারি হয়ে যাওয়া অর্ডার ধরা হয়নি।')"></p>
+                  <div class="rp-tiles">
+                    <div class="rp-tile"><p class="rp-tile-l" x-text="bl('Orders','অর্ডার')"></p><p class="rp-tile-v" data-test="plan-orders" x-text="n(pr.orders)"></p></div>
+                    <div class="rp-tile"><p class="rp-tile-l" x-text="bl('Products','পণ্য')"></p><p class="rp-tile-v" x-text="n(pr.summary.length)"></p></div>
+                    <div class="rp-tile"><p class="rp-tile-l" x-text="bl('Delivery men','ডেলিভারি ম্যান')"></p><p class="rp-tile-v" x-text="n(pr.drivers.length)"></p></div>
+                  </div>
+                  <p class="rp-empty" x-show="!pr.summary.length" x-text="reportQuery ? (lang==='bn'?'কিছু মেলেনি':'No records match.') : bl('Nothing is planned or out for delivery in this period.','এই সময়ে কিছু প্ল্যান বা ডেলিভারিতে নেই।')"></p>
+                  <div class="rp-plan-block" x-show="pr.summary.length" data-test="plan-summary">
+                    <h3 class="rp-plan-h" x-text="bl('Summary — all products','সারসংক্ষেপ — সব পণ্য')"></h3>
+                    <div class="rp-table"><table>
+                      <thead><tr><th x-text="bl('Product','পণ্য')"></th><th class="is-num" x-text="bl('Quantity','পরিমাণ')"></th></tr></thead>
+                      <tbody><template x-for="r in pr.summary" :key="r.productId"><tr><td x-text="r.name"></td><td class="is-num" x-text="n(r.qty)+' '+r.unit"></td></tr></template></tbody>
+                    </table></div>
+                  </div>
+                  <template x-for="m in pr.drivers" :key="m.deliveryManId">
+                    <div class="rp-plan-block" data-test="plan-driver">
+                      <h3 class="rp-plan-h" x-text="m.name+' · '+n(m.orders)+' '+(m.orders===1?bl('order','অর্ডার'):bl('orders','অর্ডার'))"></h3>
+                      <div class="rp-table"><table>
+                        <thead><tr><th x-text="bl('Product','পণ্য')"></th><th class="is-num" x-text="bl('Quantity','পরিমাণ')"></th></tr></thead>
+                        <tbody><template x-for="r in m.rows" :key="r.productId"><tr><td x-text="r.name"></td><td class="is-num" x-text="n(r.qty)+' '+r.unit"></td></tr></template></tbody>
+                      </table></div>
+                    </div>
+                  </template>
+                </div>
+                <div class="rp-table" x-show="reportType!=='delivery_plan'">
                   <table>
                     <thead><tr><template x-for="(col,i) in rr.columns" :key="reportType+'-'+i"><th :class="rr.num[i] && 'is-num'" x-text="col"></th></template></tr></thead>
                     <tbody>
@@ -1690,6 +1720,8 @@
             <header class="hr-head">
               <div><h1 class="h-page" x-text="t('jr_title')"></h1><p class="sub" x-text="t('jr_sub')"></p></div>
               <div class="hr-actions">
+                <button type="button" class="btn-primary hr-btn" data-test="jr-new-voucher" @click="openVoucher()" x-text="t('jr_new_voucher')"></button>
+                <button type="button" class="btn-ghost hr-btn" data-test="jr-new-head" @click="openHead()" x-text="t('jr_new_head')"></button>
                 <span class="hr-tag" :class="jr?.balanced ? 'ok' : 'warn'" data-test="jr-balanced" x-text="jr?.balanced ? t('jr_balanced') : t('jr_unbalanced')"></span>
                 <label class="hr-month"><span class="hr-lbl" style="margin:0" x-text="t('ut_month')"></span><input class="hr-input" x-datepicker="dpMonth($data,'jrMonth',(v)=>setJrMonth(v))"></label>
               </div>
@@ -1707,7 +1739,7 @@
 
             <section class="hr-card hr-static">
               <div class="hr-tabs" role="tablist" style="padding:0 10px">
-                <template x-for="tb in ['entries','trial','check']" :key="tb"><button type="button" role="tab" :data-test="'jr-tab-'+tb" :class="jrTab===tb && 'on'" @click="setJrTab(tb)" x-text="t('jr_tab_'+tb)"></button></template>
+                <template x-for="tb in ['entries','vouchers','heads','trial','check']" :key="tb"><button type="button" role="tab" :data-test="'jr-tab-'+tb" :class="jrTab===tb && 'on'" @click="setJrTab(tb)" x-text="t('jr_tab_'+tb)"></button></template>
               </div>
 
               <!-- Entries -->
@@ -1724,7 +1756,7 @@
                       <tr class="jr-head"><td colspan="5">
                         <b x-text="date(e.date)"></b>
                         <span class="hr-tag sal" x-text="t('jk_'+e.kind)"></span>
-                        <span x-text="e.memo"></span>
+                        <span x-text="jrMemo(e)"></span>
                         <span class="hr-meta" x-show="jrParty(e)" x-text="'· '+jrParty(e)"></span>
                         <span class="hr-tag warn" x-show="e.restated" x-text="t('jr_restated_tag')"></span>
                          <span class="hr-tag warn" x-show="e.kind==='reversal'" x-text="t('jr_reversal_tag')"></span>
@@ -1743,6 +1775,34 @@
                 </table></div>
                 <div class="jr-pager"><span class="hr-meta" x-text="jrShowing()"></span>
                   <span><button type="button" class="btn-ghost hr-btn" :disabled="jrFilter.offset<=0" @click="jrPage(-1)" x-text="t('jr_prev')"></button> <button type="button" class="btn-ghost hr-btn" :disabled="jrFilter.offset+50>=jrTotal" @click="jrPage(1)" x-text="t('jr_next')"></button></span></div>
+              </div>
+
+              <!-- Vouchers -->
+              <div x-show="jrTab==='vouchers'" data-test="jr-vouchers">
+                <div style="padding:10px 14px"><button type="button" class="btn-primary hr-btn" data-test="jr-new-voucher-2" @click="openVoucher()" x-text="t('jr_new_voucher')"></button></div>
+                <div class="hr-scroll"><table class="hr-table"><thead><tr><th x-text="t('jr_date')"></th><th x-text="t('jr_v_no')"></th><th x-text="t('jr_v_type')"></th><th x-text="t('jr_v_narration')"></th><th class="r" x-text="t('amount')"></th><th x-text="t('status')"></th><th></th></tr></thead><tbody>
+                  <template x-for="v in jrVouchers" :key="v.id"><tr :data-number="v.number">
+                    <td x-text="date(v.date)"></td><td><b x-text="v.number"></b></td><td><span class="hr-tag sal" x-text="t('jvs_'+v.type)"></span></td>
+                    <td><span x-text="v.narration"></span> <span class="hr-meta" x-text="'· '+jrVoucherLines(v)"></span><div class="hr-meta" x-show="v.status==='void' && v.voidReason" x-text="v.voidReason"></div></td>
+                    <td class="r" x-text="taka(v.total)"></td>
+                    <td><span class="hr-tag" :class="v.status==='void' ? 'warn' : 'ok'" x-text="v.status==='void' ? t('jr_v_void_tag') : t('jr_h_on')"></span></td>
+                    <td class="r"><button type="button" class="btn-ghost hr-btn" x-show="v.status!=='void'" :data-test="'jr-void-'+v.number" @click="openVoid(v)" x-text="t('jr_v_void')"></button></td>
+                  </tr></template>
+                  <tr x-show="!jrVouchers.length"><td colspan="7" class="hr-meta" style="padding:18px 14px" x-text="t('jr_v_none')"></td></tr>
+                </tbody></table></div>
+              </div>
+
+              <!-- Account heads -->
+              <div x-show="jrTab==='heads'" data-test="jr-heads">
+                <div style="padding:10px 14px"><button type="button" class="btn-primary hr-btn" data-test="jr-new-head-2" @click="openHead()" x-text="t('jr_new_head')"></button></div>
+                <div class="hr-scroll"><table class="hr-table"><thead><tr><th x-text="t('jr_h_code')"></th><th x-text="t('name')"></th><th x-text="t('jr_h_group')"></th><th x-text="t('status')"></th><th></th></tr></thead><tbody>
+                  <template x-for="h in jrHeads" :key="h.id"><tr :data-code="h.code">
+                    <td x-text="h.code"></td><td x-text="jrHeadName(h)"></td><td><span class="hr-tag sal" x-text="t('jg_'+h.group)"></span></td>
+                    <td><span class="hr-tag" :class="h.active===false ? 'warn' : 'ok'" x-text="h.active===false ? t('jr_h_off') : t('jr_h_on')"></span></td>
+                    <td class="r"><button type="button" class="btn-ghost hr-btn" @click="openHead(h)" x-text="t('edit')"></button></td>
+                  </tr></template>
+                  <tr x-show="!jrHeads.length"><td colspan="5" class="hr-meta" style="padding:18px 14px" x-text="t('jr_h_none')"></td></tr>
+                </tbody></table></div>
               </div>
 
               <!-- Trial balance -->
@@ -1835,12 +1895,14 @@
                     <tr class="ac-sub"><td x-text="t('ma_net_sales')"></td><td class="r" x-text="taka(acReport?.income.netSales)"></td></tr>
                     <tr><td x-text="t('ma_cogs')"></td><td class="r" x-text="'− '+taka(acReport?.income.cogs)"></td></tr>
                     <tr class="ac-sub"><td x-text="t('ac_gross_profit')"></td><td class="r" x-text="taka(acReport?.income.grossProfit)"></td></tr>
-                    <tr class="ac-sec"><td colspan="2" x-text="t('ac_opex')"></td></tr>
+                    <tr x-show="acReport?.income.otherIncome"><td x-text="t('ac_other_income')"></td><td class="r" x-text="'+ '+taka(acReport?.income.otherIncome)"></td></tr>
+                     <tr class="ac-sec"><td colspan="2" x-text="t('ac_opex')"></td></tr>
                     <tr><td x-text="t('ma_wastage')"></td><td class="r" x-text="'− '+taka(acReport?.income.wastage)"></td></tr>
                     <tr><td x-text="t('ma_salaries')"></td><td class="r" x-text="'− '+taka(acReport?.income.salaries)"></td></tr>
                     <tr><td x-text="t('ma_utilities')"></td><td class="r" x-text="'− '+taka(acReport?.income.utilities)"></td></tr>
                     <tr><td x-text="t('ma_depreciation')"></td><td class="r" x-text="'− '+taka(acReport?.income.depreciation)"></td></tr>
                     <tr x-show="acReport?.income.badDebts"><td x-text="t('ac_bad_debts')"></td><td class="r" x-text="'− '+taka(acReport?.income.badDebts)"></td></tr>
+                     <tr x-show="acReport?.income.otherExpenses"><td x-text="t('ac_other_expenses')"></td><td class="r" x-text="'− '+taka(acReport?.income.otherExpenses)"></td></tr>
                     <tr class="hr-total ac-grand"><td x-text="t('ma_profit')"></td><td class="r" :style="'color:'+((acReport?.income.netProfit||0)>=0?'var(--c-ok)':'var(--c-bad)')" x-text="taka(acReport?.income.netProfit)"></td></tr>
                   </tbody></table></div>
                 </div>
@@ -1860,6 +1922,7 @@
                       <tr x-show="acReport?.balance.prepaidExpenses"><td x-text="t('ac_prepaid')"></td><td class="r" x-text="taka(acReport?.balance.prepaidExpenses)"></td></tr>
                       <tr x-show="acReport?.balance.empAdvances"><td x-text="t('ac_adv')"></td><td class="r" x-text="taka(acReport?.balance.empAdvances)"></td></tr>
                       <tr><td x-text="t('ac_fixed')"></td><td class="r" x-text="taka(acReport?.balance.fixedNet)"></td></tr>
+                      <tr x-show="acReport?.balance.otherAssets"><td x-text="t('ac_other_assets')"></td><td class="r" x-text="taka(acReport?.balance.otherAssets)"></td></tr>
                       <tr x-show="acReport?.balance.vatRecoverable"><td x-text="t('ac_vat_recoverable')"></td><td class="r" x-text="taka(acReport?.balance.vatRecoverable)"></td></tr>
                       <tr class="hr-total ac-grand"><td x-text="t('ac_total_assets')"></td><td class="r" x-text="taka(acReport?.balance.totalAssets)"></td></tr>
                     </tbody></table></div>
@@ -1869,6 +1932,7 @@
                       <tr x-show="acReport?.balance.accruedExpenses"><td x-text="t('ac_accrued')"></td><td class="r" x-text="taka(acReport?.balance.accruedExpenses)"></td></tr>
                       <tr x-show="acReport?.balance.customerAdvances"><td x-text="t('ac_cust_adv')"></td><td class="r" x-text="taka(acReport?.balance.customerAdvances)"></td></tr>
                       <tr x-show="acReport?.balance.vatPayable"><td x-text="t('ac_vat_payable')"></td><td class="r" x-text="taka(acReport?.balance.vatPayable)"></td></tr>
+                      <tr x-show="acReport?.balance.otherLiabilities"><td x-text="t('ac_other_liab')"></td><td class="r" x-text="taka(acReport?.balance.otherLiabilities)"></td></tr>
                       <tr class="ac-sub"><td x-text="t('ac_total_liab')"></td><td class="r" x-text="taka(acReport?.balance.totalLiabilities)"></td></tr>
                       <tr class="ac-sec"><td colspan="2" x-text="t('ac_equity')"></td></tr>
                       <template x-if="acReport?.balance.capitalOpening != null"><tr><td x-text="t('ac_cap_open')"></td><td class="r" x-text="taka(acReport?.balance.capitalOpening)"></td></tr></template>
@@ -1876,6 +1940,7 @@
                       <template x-if="acReport?.balance.capitalOpening == null"><tr><td x-text="t('ac_capital')"></td><td class="r" x-text="taka(acReport?.balance.capital)"></td></tr></template>
                       <tr x-show="acReport?.balance.distributions"><td x-text="t('ac_distributions')"></td><td class="r" x-text="'− '+taka(acReport?.balance.distributions)"></td></tr>
                       <tr x-show="acReport?.balance.drawings"><td x-text="t('ac_drawings')"></td><td class="r" x-text="'− '+taka(acReport?.balance.drawings)"></td></tr>
+                      <tr x-show="acReport?.balance.otherEquity"><td x-text="t('ac_other_equity')"></td><td class="r" x-text="taka(acReport?.balance.otherEquity)"></td></tr>
                       <tr><td x-text="t('ac_retained')"></td><td class="r" :style="(acReport?.balance.retained||0)<0 && 'color:var(--c-bad)'" x-text="taka(acReport?.balance.retained)"></td></tr>
                       <tr class="ac-sub"><td x-text="t('ac_total_equity')"></td><td class="r" x-text="taka(acReport?.balance.totalEquity)"></td></tr>
                       <tr class="hr-total ac-grand"><td x-text="t('ac_total_le')"></td><td class="r" x-text="taka(acReport?.balance.totalLiabilitiesEquity)"></td></tr>
@@ -2558,7 +2623,9 @@
       <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveVat()">
         <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('vp_btn')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
         <div class="grid gap-3 sm:grid-cols-2">
-          <label class="field sm:col-span-2"><span x-text="t('vp_from')"></span><select class="input" x-model="vatForm.method"><template x-for="r in pocketRows()" :key="r.method"><option :value="r.method" x-text="pmLabel(r.method)+' — '+taka(r.balance)"></option></template></select><p class="error" x-show="errors.method" x-text="errors.method && t(errors.method)"></p></label>
+          <label class="field sm:col-span-2"><span x-text="t('vp_from')"></span><select class="input" x-model="vatForm.method"><template x-for="r in pocketRows()" :key="r.method"><option :value="r.method" x-text="pmLabel(r.method)+' — '+taka(r.balance)"></option></template>
+
+</select><p class="error" x-show="errors.method" x-text="errors.method && t(errors.method)"></p></label>
           <label class="field"><span x-text="t('amount')"></span><input class="input" type="number" min=".01" step=".01" x-model="vatForm.amount" data-test="vp-amount"><p class="error" x-show="errors.amount" x-text="errors.amount && t(errors.amount)"></p></label>
           <label class="field"><span x-text="t('date')"></span><input class="input" x-datepicker="vatDateConfig()"><p class="error" x-show="errors.date" x-text="errors.date && t(errors.date)"></p></label>
           <label class="field sm:col-span-2"><span x-text="t('note')"></span><input class="input" x-model="vatForm.note"></label>
@@ -2566,6 +2633,69 @@
         <p class="mt-3 text-sm" style="color:var(--c-warn)" x-show="Number(vatForm.amount) > Number(vatForm.due||0) + 0.005" data-test="vp-warn" x-text="t('vp_warn_over')"></p>
                 <p class="error mt-2" x-show="formError" x-text="formError && t(formError)"></p>
                 <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'voucher'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-2xl" role="dialog" aria-modal="true" @submit.prevent="saveVoucher()" data-test="voucher-dialog">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('jr_v_title')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <p class="hr-meta" style="margin-bottom:10px" x-text="t('jv_hint_'+voucherForm.type)"></p>
+        <p class="error" x-show="!jrActiveHeads().length" x-text="t('jr_v_no_heads')"></p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="field sm:col-span-2"><span x-text="t('jr_v_type')"></span><select x-select2="s2VoucherType()" data-test="vc-type"></select><p class="error" x-show="errors.type" x-text="errors.type && t(errors.type)"></p></div>
+          <label class="field"><span x-text="t('date')"></span><input class="input" x-datepicker="dpPastDate(voucherForm,'date')" data-test="vc-date"><p class="error" x-show="errors.date" x-text="errors.date && t(errors.date)"></p></label>
+          <div class="field" x-show="voucherForm.type!=='journal'"><span x-text="voucherForm.type==='payment' ? t('jr_v_pocket_out') : t('jr_v_pocket_in')"></span><select x-select2="s2Pay(voucherForm)" data-test="vc-method"></select><p class="error" x-show="errors.method" x-text="errors.method && t(errors.method)"></p></div>
+          <label class="field sm:col-span-2"><span x-text="t('jr_v_narration')"></span><input class="input" maxlength="300" x-model="voucherForm.narration" data-test="vc-narration"></label>
+        </div>
+        <div class="mt-3">
+          <template x-for="(l,i) in voucherForm.lines" :key="l.k">
+            <div class="vc-line" :class="voucherForm.type==='journal' && 'is-journal'" :data-test="'vc-line-'+i">
+              <div class="field"><span x-text="t('jr_v_head')"></span><select x-select2="s2VoucherHead(l)"></select></div>
+              <label class="field" x-show="voucherForm.type!=='journal'"><span x-text="t('amount')"></span><input class="input" type="number" min=".01" step=".01" x-model="l.amount" :data-test="'vc-amount-'+i"></label>
+              <label class="field" x-show="voucherForm.type==='journal'"><span x-text="t('jr_debit')"></span><input class="input" type="number" min="0" step=".01" x-model="l.debit" :data-test="'vc-debit-'+i"></label>
+              <label class="field" x-show="voucherForm.type==='journal'"><span x-text="t('jr_credit')"></span><input class="input" type="number" min="0" step=".01" x-model="l.credit" :data-test="'vc-credit-'+i"></label>
+              <button type="button" class="btn-ghost hr-btn" :aria-label="t('jr_v_remove')" :disabled="voucherForm.lines.length<=1" @click="removeVoucherLine(i)">×</button>
+            </div>
+          </template>
+          <p class="error" x-show="errors.lines" x-text="errors.lines && t(errors.lines)"></p>
+          <button type="button" class="btn-ghost hr-btn" @click="addVoucherLine()" x-text="'+ '+t('jr_v_add_line')"></button>
+        </div>
+        <p class="hr-meta" style="margin-top:10px" data-test="vc-totals" x-show="voucherForm.type!=='journal'" x-text="t('jr_v_total')+': '+taka(voucherTotals().dr)"></p>
+        <p class="hr-meta" style="margin-top:10px" data-test="vc-totals-j" x-show="voucherForm.type==='journal'" :class="voucherTotals().diff && 'hr-warn-text'" x-text="t('jr_debit')+': '+taka(voucherTotals().dr)+' · '+t('jr_credit')+': '+taka(voucherTotals().cr)+' · '+t('jr_v_diff')+': '+taka(voucherTotals().diff)"></p>
+        <p class="error mt-2" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" data-test="vc-save" x-text="t('save')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'voidvoucher'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveVoid()" data-test="void-dialog">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="t('jr_v_void_title')+' '+voidForm.number"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <p class="hr-meta" style="margin-bottom:10px" x-text="t('jr_v_void_hint')"></p>
+        <label class="field"><span x-text="t('jr_v_reason')"></span><input class="input" maxlength="300" x-model="voidForm.reason" data-test="vd-reason"></label>
+        <p class="error mt-2" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" data-test="vd-save" x-text="t('jr_v_void')"></button></div>
+      </form>
+    </div>
+  </template>
+
+  <template x-if="modal === 'head'">
+    <div class="overlay" @mousedown.self="backdropClose()">
+      <form class="sheet max-w-lg" role="dialog" aria-modal="true" @submit.prevent="saveHead()" data-test="head-dialog">
+        <div class="modal-head"><h2 class="text-xl font-extrabold text-ink-900" x-text="headForm.id ? t('jr_h_title_edit') : t('jr_h_title_new')"></h2><button type="button" class="icon-btn" @click="closeModal()" :aria-label="t('close')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon('x')"/></svg></button></div>
+        <p class="hr-meta" style="margin-bottom:10px" x-text="t('jr_h_hint')"></p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field"><span x-text="t('jr_h_name_en')"></span><input class="input" maxlength="100" x-model="headForm.nameEn" data-test="hd-name-en"><p class="error" x-show="errors.nameEn" x-text="errors.nameEn && t(errors.nameEn)"></p></label>
+          <label class="field"><span x-text="t('jr_h_name_bn')"></span><input class="input" maxlength="100" x-model="headForm.nameBn" data-test="hd-name-bn"></label>
+          <div class="field sm:col-span-2" x-show="!headForm.used"><span x-text="t('jr_h_group')"></span><select x-select2="s2HeadGroup()" data-test="hd-group"></select><p class="error" x-show="errors.group" x-text="errors.group && t(errors.group)"></p></div>
+          <p class="hr-meta sm:col-span-2" x-show="headForm.used" x-text="t('jg_'+headForm.group)+' · '+t('jr_h_group_locked')"></p>
+          <label class="hr-check sm:col-span-2" x-show="headForm.id"><input type="checkbox" x-model="headForm.active"><span x-text="t('jr_h_keep_on')"></span></label>
+        </div>
+        <p class="error mt-2" x-show="formError" x-text="formError && t(formError)"></p>
+        <div class="modal-foot"><button type="button" class="btn-ghost" @click="closeModal()" x-text="t('cancel')"></button><button type="submit" class="btn-primary" data-test="hd-save" x-text="t('save')"></button></div>
       </form>
     </div>
   </template>

@@ -170,3 +170,6 @@ html[data-theme="dark"] .sk-batches { border-top-color: var(--dx-line); }
 html[data-theme="dark"] .sk-b + .sk-b { border-top-color: var(--dx-line); }
 html[data-theme="dark"] .border-brand-600.bg-brand-600 { background-color: #0f766e; border-color: #0f766e; }
 html[data-theme="dark"] .border-line { border-color: var(--dx-line); }
+
+/* Select2 lists: the library caps the list at 200px (more specific than the app rule), which cut off the 5th item of short lists. */
+.select2-container--default .select2-results > .select2-results__options { max-height: 280px; }

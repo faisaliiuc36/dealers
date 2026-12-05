@@ -11,3 +11,14 @@
 .jr-pager { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--hr-line); }
 
 .jr-struck{text-decoration:line-through;opacity:.65}
+
+/* Voucher dialog: one row per line (head, amount or debit / credit, remove). A class, not an inline :style, because Alpine's :style replaces the whole style attribute. */
+.vc-line { display:grid; gap:8px; align-items:end; margin-bottom:8px; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto; }
+.vc-line.is-journal { grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto; }
+.vc-line > .field { margin:0; }
+.vc-line > .hr-btn { height:44px; }
+@media (max-width:560px) {
+  .vc-line, .vc-line.is-journal { grid-template-columns:minmax(0,1fr) auto; }
+  .vc-line.is-journal { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+  .vc-line > .field:first-child { grid-column:1 / -1; }
+}

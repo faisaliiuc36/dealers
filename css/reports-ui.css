@@ -56,4 +56,40 @@ html[data-theme="dark"] .rp-badge.ok { background: #16301f; color: #59d49a; }
   .rp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rp-tiles > .rp-tile:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
 }
-@media print { .rp-nav, .rp-pick, .rp-tools, .rp-period, .rp-acts { display: none !important; } .rp-table { max-height: none; overflow: visible; } }
+/* Compact printing / save as PDF: small type, tight rows, no sticky columns, header repeated on every page, one line of summary tiles. */
+.rp-print-range { display: none; }
+@media print {
+  @page { margin: 8mm; }
+  .rp-nav, .rp-pick, .rp-tools, .rp-period, .rp-acts, .rp-note, .rp-head .sub, .rp-custom { display: none !important; }
+  .rp { padding: 0; gap: 6px; min-height: 0 !important; height: auto !important; align-content: start; }
+  .rp-head h1 { font-size: 13px; margin: 0; }
+  .rp-title h2 { font-size: 12px; margin: 0; }
+  .rp-print-range { display: block; font-size: 9.5px; color: #555; margin: 0; }
+  .rp-body { display: block; }
+  .rp-tiles { display: flex; flex-wrap: wrap; gap: 4px; }
+  .rp-tile { padding: 2px 8px; border-radius: 4px; background: none; }
+  .rp-tile-l { font-size: 8.5px; }
+  .rp-tile-v { font-size: 10.5px; }
+  .rp-table { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+  .rp-table table { min-width: 0; font-size: 9.5px; border-collapse: collapse; }
+  .rp-table th, .rp-table td { position: static !important; padding: 2px 5px; white-space: normal; border-bottom: 1px solid #ccc; background: none !important; }
+  .rp-table th { font-size: 8.5px; letter-spacing: 0; border-bottom: 1px solid #000; }
+  .rp-table thead { display: table-header-group; }
+  .rp-table tfoot { display: table-footer-group; }
+  .rp-table tfoot td { border-top: 1px solid #000; }
+  .rp-table tr { break-inside: avoid; }
+}
+
+/* Delivery Plan report: a summary table, then one table per delivery man. */
+.rp-plan { display: grid; gap: 14px; }
+.rp-plan-block { display: grid; gap: 6px; }
+.rp-plan-h { margin: 0; font-size: 14px; font-weight: 800; }
+.rp-plan .rp-table { max-height: none; }
+.rp-plan .rp-table table { min-width: 0; }
+.rp-plan .rp-table th:first-child, .rp-plan .rp-table td:first-child { position: static; }
+@media print {
+  .rp-planbar { display: none !important; }
+  .rp-plan { gap: 8px; }
+  .rp-plan-block { break-inside: avoid; }
+  .rp-plan-h { font-size: 11px; }
+}
