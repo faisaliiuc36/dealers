@@ -45,7 +45,7 @@
     return isRetired(d, cid, method) ? 'err_account_retired' : pocketProblem(d, cid, method);
   }
   const PRINT_LANGUAGES = ['bn', 'en', 'both'];
-  const ORDER_STATUSES = ['pending', 'out_for_delivery', 'delivered', 'cancelled'];
+  const ORDER_STATUSES = ['pending', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'];
   const TENANT_TABLES = ['users', 'products', 'batches', 'customers', 'orders', 'payments', 'suppliers', 'purchases', 'purchaseOrders', 'supplierPayments', 'employees', 'salaryAdvances', 'salaryPayouts', 'utilityTemplates', 'utilityCosts', 'fixedAssets', 'depreciationEntries', 'accountClosures', 'settlements', 'stockAdjustments', 'supplierRefunds', 'paymentAccounts', 'accountTransfers', 'partners', 'partnerDistributions', 'ownerWithdrawals', 'ownerCapital', 'vatPayments', 'badDebts', 'journal'];
 
   const PERMISSIONS = {
@@ -133,6 +133,20 @@
     }
     syncStock(d, cid, pid);
     return out;
+  }
+  /** Quantity already promised to planned (assigned, not yet started) orders, per product id. Stock is not taken for them yet, but it is not free to plan again. */
+  function plannedQty(d, cid) {
+    const m = {};
+    d.orders.forEach((o) => { if (o.companyId === cid && o.status === 'assigned') (o.items || []).forEach((it) => { m[it.productId] = r3((m[it.productId] || 0) + (Number(it.qty) || 0)); }); });
+    return m;
+  }
+  /** A planned delivery day: today up to 30 days ahead, YYYY-MM-DD. Empty = today. */
+  function checkPlanDay(v, today) {
+    if (v == null || v === '') return today;
+    const day = String(v); const t = new Date(today + 'T00:00:00'); t.setDate(t.getDate() + 30);
+    const maxD = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today || day > maxD) throw new StoreError('validation', { deliverOn: 'err_deliver_date' });
+    return day;
   }
   const allocCost = (a) => (a || []).reduce((n, x) => n + x.qty * x.unitCost, 0);
   /** Splits a line's allocations in order: accepted first, then good returns, then wastage. */
@@ -571,6 +585,10 @@
   }
   /** Money amount rounded to the paisa; NaN when it is not a number or rounds to zero or less. */
   const paisa = (v) => { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) && n > 0 ? n : NaN; };
+  /** Money rounded to the paisa; stays NaN when it is not a number. Zero is allowed (use `paisa` when zero must be refused). */
+  /** The month after today's month (YYYY-MM): bills and depreciation may be booked up to here, no further. */
+  const nextMonthOf = () => { const [y, m] = localDate().slice(0, 7).split('-').map(Number); return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); };
+  const round2 = (v) => Math.round(Number(v) * 100) / 100;
 
   /** Costing and revenue rules used by BOTH the reports and the journal, so a figure is defined in exactly one place.
       Revenue of a delivered order = accepted quantities x price, order discount scaled to that, VAT = the rest of the bill.
@@ -813,7 +831,7 @@
     products: ['id', 'companyId', 'sku', 'nameEn', 'nameBn', 'unit', 'price', 'stock', 'reorderLevel', 'priceHistory'],
     batches: ['id', 'companyId', 'productId', 'batchNo', 'date', 'source', 'purchaseId', 'qty', 'remaining', 'unitCost', 'expiry', 'note', 'createdAt'],
     customers: ['id', 'companyId', 'shopEn', 'shopBn', 'contact', 'phone', 'area', 'areaBn', 'salesmanId', 'openingDue', 'due', 'routeDueDate', 'createdAt', 'walkIn'],
-    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total', 'subtotal', 'discount', 'discountMode', 'vat', 'vatMode', 'netBill', 'paid', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'note', 'direct', 'adjustments', 'assignedAt', 'assignedDate', 'reconciledAt', 'reconciledBy', 'createdAt', 'discountRate', 'vatRate', 'editedAt', 'editedBy', 'editCount', 'cancelledAt', 'cancelledBy', 'cancelReason'],
+    orders: ['id', 'companyId', 'number', 'date', 'customerId', 'salesmanId', 'deliveryManId', 'status', 'items', 'total', 'subtotal', 'discount', 'discountMode', 'vat', 'vatMode', 'netBill', 'paid', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'note', 'direct', 'adjustments', 'assignedAt', 'assignedDate', 'reconciledAt', 'reconciledBy', 'createdAt', 'discountRate', 'vatRate', 'editedAt', 'editedBy', 'editCount', 'cancelledAt', 'cancelledBy', 'cancelReason', 'deliverOn', 'splitFrom', 'splitTo', 'plannedAt', 'dispatchedAt', 'dispatchedBy'],
     payments: ['id', 'companyId', 'orderId', 'customerId', 'method', 'amount', 'date', 'collectedBy', 'recordedBy', 'settlementId', 'refund', 'note'],
     settlements: ['id', 'companyId', 'number', 'deliveryManId', 'date', 'createdAt', 'createdBy', 'note', 'orders', 'adjustments', 'shops', 'totals', 'editedAt', 'editedBy', 'editCount', 'history'],
     suppliers: ['id','companyId','nameEn','nameBn','contact','phone','address','addressBn','openingDue','createdAt'],
@@ -838,7 +856,10 @@
     badDebts: ['id','companyId','customerId','amount','date','note','createdBy'],
     supplierRefunds: ['id','companyId','supplierId','method','amount','date','chequeNo','chequeDate','reference','note','createdBy'],
     journal: ['id','companyId','seq','ref','date','kind','of','memo','lines','party','postedAt','postedBy','rev','reverses','reason','adjustment','unbalanced','restated','legacy','changedAt'],
-    stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','vat','date','cause','note','supplierId','purchaseId','createdBy','createdAt']
+    stockAdjustments: ['id','companyId','kind','batchId','batchNo','productId','qty','unitCost','amount','vat','date','cause','note','supplierId','purchaseId','createdBy','createdAt'],
+    /* kept outside TENANT_TABLES: an OLD backup has no such list, and then the company's own rows must stay */
+    accountOpening: ['id','companyId','month','cash','cashFrom','updatedAt','updatedBy'],
+    accountReports: ['id','companyId','month','firstProcessedAt','processedAt','processCount','lastBy','lastByName','lastByRole','income','balance','company','log']
   };
   /** Whitelists keys and coerces each value to a safe primitive. */
   const NUMERIC = ['share', 'price', 'stock', 'reorderLevel', 'due', 'total', 'amount', 'qty', 'unitCost', 'paid', 'openingDue', 'baseSalary', 'advanceDeduction', 'netPayable', 'amount', 'purchaseCost', 'monthlyAmount', 'ratePercent', 'remaining', 'editCount', 'discountRate', 'vatRate', 'subtotal', 'discount', 'vat', 'netBill', 'goodReturnValue', 'wastageValue', 'undeliveredValue', 'seq', 'rev', 'unbalanced'];
@@ -851,6 +872,8 @@
       if (k === 'items' || k === 'paymentMethods' || k === 'customDeductions' || k === 'priceHistory') out[k] = clone(v || []);
       else if (k === 'orders' || k === 'adjustments' || k === 'shops' || k === 'history') out[k] = clone(Array.isArray(v) ? v : []); // settlement detail rows
       else if (k === 'totals') out[k] = v && typeof v === 'object' ? clone(v) : {};
+      else if (k === 'cash' || k === 'cashFrom' || k === 'income' || k === 'balance' || k === 'company') out[k] = v && typeof v === 'object' && !Array.isArray(v) ? clone(v) : {};   // accounts: opening balances and processed report snapshots
+      else if (k === 'log') out[k] = clone(Array.isArray(v) ? v : []);
       else if (NUMERIC.includes(k)) out[k] = v;
       else if (k === 'active' || k === 'generated' || k === 'direct' || k === 'refund' || k === 'walkIn' || k === 'restated' || k === 'legacy' || k === 'adjustment') out[k] = v === true;
       else if (v === null) out[k] = null;
@@ -1004,6 +1027,37 @@
       if (a.kind === 'return' && (!suppliers.has(a.supplierId))) bad('imp_records');
       a.vat = a.kind === 'return' ? (Number(a.vat) || 0) : 0;
       a.cause = a.kind === 'wastage' && WASTAGE_CAUSES.includes(a.cause) ? a.cause : '';
+    });
+    /* Accounts data: bills, assets, depreciation, closed months, opening balances and processed reports must hold real figures and point to real rows. */
+    const monthOk = (v) => /^\d{4}-\d{2}$/.test(v || ''), assets = idSet('fixedAssets');
+    tables.utilityTemplates.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.amount) || !isMethod(x.method, tables.paymentAccounts) || (x.startMonth && !monthOk(x.startMonth))) bad('imp_records'); });
+    tables.utilityCosts.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.amount) || !monthOk(x.month) || (x.date && !dateOk(x.date)) || (x.paidDate && !dateOk(x.paidDate)) || (x.status !== 'unpaid' && !isMethod(x.method, tables.paymentAccounts))) bad('imp_records'); });
+    tables.fixedAssets.forEach((x) => { if (!text(x.name, 100) || !isAmount(x.purchaseCost) || !dateOk(x.purchaseDate) || (x.payMode === 'account' && !isMethod(x.payMethod, tables.paymentAccounts))) bad('imp_records'); });
+    tables.depreciationEntries.forEach((x) => { if (!assets.has(x.assetId) || !isAmount(x.amount) || !monthOk(x.month) || (x.date && !dateOk(x.date))) bad('imp_records'); });
+    tables.accountClosures.forEach((x) => { if (!monthOk(x.month)) bad('imp_records'); });
+    ['accountOpening', 'accountReports'].forEach((t) => {
+      tables[t] = null;   // null = this backup has no such list (made before it was included): the company keeps what it has now
+      if (payload[t] === undefined) return;
+      if (!Array.isArray(payload[t]) || payload[t].some((r) => !r || typeof r !== 'object')) bad('imp_structure');
+      const foreign = new Set((data[t] || []).filter((r) => r.companyId !== company.id).map((r) => r.id)), seen = new Set();
+      tables[t] = payload[t].map((row) => {
+        if (row.companyId !== company.id) bad('imp_tenant');
+        const r = pick(row, FIELDS[t]);
+        if (!/^[A-Za-z0-9_]{1,80}$/.test(r.id || '') || seen.has(r.id) || foreign.has(r.id)) bad('imp_ids');
+        seen.add(r.id); return r;
+      });
+    });
+    tables.accountOpening && tables.accountOpening.forEach((x) => {
+      const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+      if (!monthOk(x.month) || !plain(x.cash)) bad('imp_records');
+      const cash = {}; Object.keys(x.cash).forEach((k) => { if (!isMethod(k, tables.paymentAccounts) || typeof x.cash[k] !== 'number' || !Number.isFinite(x.cash[k])) bad('imp_records'); cash[k] = x.cash[k]; });
+      const from = {}; if (x.cashFrom !== undefined && x.cashFrom !== null) { if (!plain(x.cashFrom)) bad('imp_records'); Object.keys(x.cashFrom).forEach((k) => { if (!monthOk(x.cashFrom[k])) bad('imp_records'); from[k] = x.cashFrom[k]; }); }
+      x.cash = cash; x.cashFrom = from;
+    });
+    tables.accountReports && tables.accountReports.forEach((x) => {
+      const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+      if (!monthOk(x.month) || !plain(x.income) || !plain(x.balance) || !Number.isFinite(Number(x.processCount))) bad('imp_records');
+      x.processCount = Number(x.processCount); x.income = JSON.parse(JSON.stringify(x.income)); x.balance = JSON.parse(JSON.stringify(x.balance)); x.company = plain(x.company) ? JSON.parse(JSON.stringify(x.company)) : {}; x.log = (Array.isArray(x.log) ? x.log : []).filter(plain).slice(0, 20);
     });
     return { company, tables, exists };
   }
@@ -1199,6 +1253,7 @@
       const company = findCompany(db, id);
       const payload = { format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), company: pick(company, FIELDS.company) };
       TENANT_TABLES.forEach((t) => { payload[t] = db[t].filter((r) => r.companyId === id).map((r) => pick(r, FIELDS[t])); });   // includes the ledger (journal), which is data and cannot be rebuilt
+      ['accountOpening', 'accountReports'].forEach((t) => { payload[t] = (db[t] || []).filter((r) => r.companyId === id).map((r) => pick(r, FIELDS[t])); });   // opening balances and processed reports are data too
       const jm = (db.journalMeta || []).find((m) => m.companyId === id); payload.journalMeta = jm ? { firstBuiltAt: text(jm.firstBuiltAt, 40), version: Number(jm.version) || 1 } : null;
       return clone(payload);
     },
@@ -1218,6 +1273,7 @@
         tables.users.forEach((u) => { u.password = oldPasswords.get(u.id) || DEMO_PASSWORD; });
         d.companies = d.companies.filter((c) => c.id !== company.id).concat(company);
         TENANT_TABLES.forEach((t) => { d[t] = d[t].filter((r) => r.companyId !== company.id).concat(tables[t]); }); migrateBatches(d);
+        ['accountOpening', 'accountReports'].forEach((t) => { if (tables[t]) d[t] = (d[t] || []).filter((r) => r.companyId !== company.id).concat(tables[t]); });   // an old backup without these lists leaves the company's own rows alone
         // The ledger comes back exactly as it was backed up. A backup made before the ledger existed has none, so it starts now.
         // Anything that differs from the restored records is posted as reversing + new entries dated today; closed months stay untouched.
         d.journalMeta = (d.journalMeta || []).filter((m) => m.companyId !== company.id);
@@ -1441,12 +1497,12 @@
     payVat(input) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
+      input=input||{};
       return transaction(d => {
         const cid=u.companyId, amount=Math.round(Number(input.amount)*100)/100, method=String(input.method||''), errors={};
         { const mp=pocketProblem(d,cid,method); if(mp) errors.method=mp; }
         if(!Number.isFinite(amount)||amount<=0) errors.amount='err_required';
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(date>today) errors.date='err_required';
+        const dp=dateProblem(input.date), date=dp.date; if(dp.err) errors.date=dp.err;
         if(Object.keys(errors).length) throw new StoreError('validation',errors);
         assertOpenMonth(d,cid,date);
         const row={id:uid('vp'),companyId:cid,method,amount,date,note:text(input.note,200),createdBy:u.id};
@@ -1457,7 +1513,7 @@
     vatReturn(month) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
-      if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')) throw new StoreError('validation');
       ensureLedger(u.companyId);
       return clone(global.DealerJournal.vatReturn(db.journal.filter(e=>e.companyId===u.companyId),month));
     },
@@ -1479,16 +1535,19 @@
     },
     /** Pay a utility bill that was recorded as "pay later": cash leaves the chosen account on the payment date. */
     payUtilityBill(id, input) {
+      input = input || {};
       authorize('employee.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
       return transaction(d => {
         const x=d.utilityCosts.find(r=>r.id===id&&r.companyId===u.companyId);
         if(!x) throw new StoreError('not_found');
         if(x.status!=='unpaid') throw new StoreError('validation');
-        const today=localDate(), date=/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:today;
-        if(!cashPockets(d,u.companyId).includes(String(input.method||'')) || date>today) throw new StoreError('validation',{method:'err_required'});
-        assertOpenMonth(d,u.companyId,date);
-        x.method=String(input.method); x.paidDate=date; x.status='paid';
+        const errors={}, dp=dateProblem(input.date), method=String(input.method==null?'':input.method);   // empty date = today; a broken or future date is refused
+        if(dp.err) errors.date=dp.err;
+        const mp=payMethodProblem(d,u.companyId,method); if(mp) errors.method=mp;   // this company's own, switched-on account only
+        if(Object.keys(errors).length) throw new StoreError('validation',errors);
+        assertOpenMonth(d,u.companyId,dp.date);
+        x.method=method; x.paidDate=dp.date; x.status='paid';
         return x;
       });
     },
@@ -1619,7 +1678,7 @@
     profitSummary(month) {
       authorize('accounts.manage');
       const u=currentUserRaw(); if(!u || !u.companyId) throw new StoreError('forbidden');
-      if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')) throw new StoreError('validation');
       ensureLedger(u.companyId);
       const b=buildAccountReports(db,u.companyId,month);
       return { month, monthProfit:b.income.netProfit, cumulativeProfit:b.balance.retained, distributed:b.balance.distributions, undistributed:Math.round((b.balance.retained-b.balance.distributions)*100)/100 };
@@ -2069,9 +2128,163 @@
       });
     },
 
-    assignDelivery(orderId, deliveryManId) {
+    /* Owner / operator: send an order out with a delivery man.
+       opts.lines = [{qty}] one per order line, in the order's line order: how much is really being sent (0 to the ordered quantity). Left out = send everything.
+       If less is sent, the sent part stays on this order (with its own bill) and the unsent part becomes a NEW pending order for the same shop (field splitFrom), so nothing is lost and the shop can still get it later.
+       opts.deliverOn = the day the delivery is planned for (today up to 30 days ahead; empty = today). It only feeds the delivery plan report; stock and the ledger still use the day of assigning. */
+    assignDelivery(orderId, deliveryManId, opts) {
       const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
-      return transaction(d=>{const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status!=='pending') throw new StoreError('validation'); o.items.forEach(it=>{const p=d.products.find(x=>x.id===it.productId&&x.companyId===u.companyId); const al=p?allocateFIFO(d,u.companyId,p.id,it.qty):null; if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al;}); o.deliveryManId=driver.id; o.status='out_for_delivery'; o.assignedAt=new Date().toISOString(); o.assignedDate=localDate(); return o;});
+      opts=opts||{};
+      return transaction(d=>{
+        const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); const driver=d.users.find(x=>x.id===deliveryManId&&x.companyId===u.companyId&&x.role==='delivery'&&x.active); if(!o||!driver) throw new StoreError('validation'); if(o.status!=='pending') throw new StoreError('validation');
+        const today=localDate(), r2=(n)=>Math.round((Number(n)||0)*100)/100;
+        let deliverOn=today;
+        if(opts.deliverOn!=null && opts.deliverOn!=='') {
+          deliverOn=String(opts.deliverOn);
+          const t=new Date(today+'T00:00:00'); t.setDate(t.getDate()+30); const maxD=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+          if(!/^\d{4}-\d{2}-\d{2}$/.test(deliverOn) || deliverOn<today || deliverOn>maxD) throw new StoreError('validation',{deliverOn:'err_deliver_date'});
+        }
+        const items=o.items||[];
+        let sent=items.map(it=>it.qty);
+        if(opts.lines!=null) {
+          if(!Array.isArray(opts.lines) || opts.lines.length!==items.length) throw new StoreError('validation',{lines:'err_required'});
+          sent=opts.lines.map((l,i)=>{ const raw=l?l.qty:undefined, x=(raw===''||raw==null)?NaN:Number(raw), q=r3(x); if(!Number.isFinite(x)||q<0||q>r3(items[i].qty)) throw new StoreError('validation',{lines:'err_send_qty'}); return q; });
+          if(!sent.some(q=>q>0)) throw new StoreError('validation',{lines:'err_send_none'});
+        }
+        const partial=items.some((it,i)=>r3(sent[i])<r3(it.qty));
+        let rest=null;
+        if(partial) {
+          const restItems=[], sentItems=[];
+          items.forEach((it,i)=>{ const q=r3(sent[i]), left=r3(it.qty-q); if(q>0) sentItems.push(Object.assign({},it,{qty:q})); if(left>0) restItems.push(Object.assign({},it,{qty:left,allocations:undefined})); });
+          restItems.forEach(x=>{ delete x.allocations; });
+          const sub=Number(o.subtotal)||0, subS=r2(sentItems.reduce((n,x)=>n+x.qty*x.price,0)), subR=r2(sub-subS);
+          const discS=sub>0?r2((Number(o.discount)||0)*subS/sub):0, discR=r2((Number(o.discount)||0)-discS);
+          const vatS=(sub-(Number(o.discount)||0))>0?r2((Number(o.vat)||0)*(subS-discS)/(sub-(Number(o.discount)||0))):0, vatR=r2((Number(o.vat)||0)-vatS);
+          const code=findCompany(d,u.companyId).code||'INV'; let stamp=Date.now(), number=code+'-'+String(stamp).slice(-8);
+          while(d.orders.some(x=>x.companyId===u.companyId&&x.number===number)) { stamp+=1; number=code+'-'+String(stamp).slice(-8); }
+          rest=Object.assign({},o,{id:uid('o'),number,items:restItems,subtotal:subR,discount:discR,vat:vatR,total:r2(Math.max(0,subR-discR+vatR)),status:'pending',deliveryManId:null,splitFrom:o.id,splitTo:undefined,deliverOn:undefined,assignedAt:undefined,assignedDate:undefined,createdAt:new Date().toISOString(),editedAt:undefined,editedBy:undefined,editCount:undefined});
+          Object.keys(rest).forEach(k=>{ if(rest[k]===undefined) delete rest[k]; });
+          o.items=sentItems; o.subtotal=subS; o.discount=discS; o.vat=vatS; o.total=r2(Math.max(0,subS-discS+vatS)); o.splitTo=rest.id;
+        }
+        /* Planning only: stock is checked here but NOT taken out. It goes down later, when the owner / operator confirms on the Delivery start page (startDelivery). */
+        const reserved=plannedQty(d,u.companyId), want={}; o.items.forEach(it=>{ want[it.productId]=r3((want[it.productId]||0)+it.qty); });
+        Object.keys(want).forEach(pid=>{ const p=d.products.find(x=>x.id===pid&&x.companyId===u.companyId); if(!p||r3((Number(p.stock)||0)-(reserved[pid]||0))<want[pid]) throw new StoreError('validation',{stock:'err_stock'}); });
+        o.deliveryManId=driver.id; o.status='assigned'; o.plannedAt=new Date().toISOString(); o.deliverOn=deliverOn;
+        if(rest) d.orders.push(rest);
+        return o;
+      });
+    },
+    /* Planning screens: for every product, the stock in hand, the quantity already planned (promised, not yet out) and what is still free to plan. */
+    planAvailability() {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      const m=plannedQty(db,u.companyId);
+      return clone(db.products.filter(p=>p.companyId===u.companyId).map(p=>{ const stock=r3(Number(p.stock)||0), planned=r3(m[p.id]||0); return {productId:p.id,stock,planned,free:r3(Math.max(0,stock-planned))}; }));
+    },
+    /* Delivery Plan page: plan several pending orders at once (whole orders, no split). All or nothing.
+       input = { orderIds:[...], deliveryManId, deliverOn }  deliverOn: today up to 30 days ahead (empty = today). Stock is checked against what is still free to plan (stock minus already planned), not taken. */
+    planDelivery(input) {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, today=localDate();
+        const driver=d.users.find(x=>x.id===input.deliveryManId&&x.companyId===cid&&x.role==='delivery'&&x.active); if(!driver) throw new StoreError('validation',{driver:'err_required'});
+        const ids=input.orderIds; if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length) throw new StoreError('validation',{orders:'err_required'});
+        const deliverOn=checkPlanDay(input.deliverOn,today);
+        const rows=ids.map(id=>d.orders.find(o=>o.id===id&&o.companyId===cid&&o.status==='pending'&&!o.direct)); if(rows.some(o=>!o)) throw new StoreError('validation');
+        const reserved=plannedQty(d,cid), want={}; rows.forEach(o=>(o.items||[]).forEach(it=>{ want[it.productId]=r3((want[it.productId]||0)+it.qty); }));
+        Object.keys(want).forEach(pid=>{ const p=d.products.find(x=>x.id===pid&&x.companyId===cid); if(!p||r3((Number(p.stock)||0)-(reserved[pid]||0))<want[pid]) throw new StoreError('validation',{stock:'err_stock'}); });
+        const now=new Date().toISOString();
+        rows.forEach(o=>{ o.status='assigned'; o.deliveryManId=driver.id; o.deliverOn=deliverOn; o.plannedAt=now; });
+        return rows;
+      });
+    },
+    /* Delivery Plan page: change the delivery man and / or the day of planned (not yet started) orders. */
+    replanDelivery(input) {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, today=localDate();
+        const ids=input.orderIds; if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length) throw new StoreError('validation',{orders:'err_required'});
+        let driver=null; if(input.deliveryManId){ driver=d.users.find(x=>x.id===input.deliveryManId&&x.companyId===cid&&x.role==='delivery'&&x.active); if(!driver) throw new StoreError('validation',{driver:'err_required'}); }
+        const deliverOn=(input.deliverOn==null||input.deliverOn==='')?null:checkPlanDay(input.deliverOn,today);
+        if(!driver&&!deliverOn) throw new StoreError('validation');
+        const rows=ids.map(id=>d.orders.find(o=>o.id===id&&o.companyId===cid&&o.status==='assigned')); if(rows.some(o=>!o)) throw new StoreError('validation');
+        rows.forEach(o=>{ if(driver) o.deliveryManId=driver.id; if(deliverOn) o.deliverOn=deliverOn; });
+        return rows;
+      });
+    },
+    /* Owner / operator: take a planned order back (status "assigned" -> "pending"). Nothing to undo: stock was never taken out. */
+    unassignDelivery(orderId) {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      return transaction(d=>{
+        const o=d.orders.find(x=>x.id===orderId&&x.companyId===u.companyId); if(!o||o.status!=='assigned') throw new StoreError('validation');
+        o.status='pending'; o.deliveryManId=null; delete o.deliverOn; delete o.plannedAt;
+        return o;
+      });
+    },
+    /* Delivery start page data: for every delivery man with planned (assigned) orders due on or before `date` (default today):
+       the orders and the total of each product, with the stock in hand and the shortage (if any). Owner / operator only. */
+    dispatchSummary(input) {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{}; const today=localDate(), date=input.date==null||input.date===''?today:String(input.date);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new StoreError('validation',{date:'err_required'});
+      const cid=u.companyId, dayOf=(o)=>o.deliverOn||o.assignedDate||o.date;
+      const rows=db.orders.filter(o=>o.companyId===cid&&o.status==='assigned'&&o.deliveryManId&&dayOf(o)<=date);
+      const men={};
+      rows.forEach(o=>{ const m=men[o.deliveryManId]=men[o.deliveryManId]||{deliveryManId:o.deliveryManId,orders:[],products:{}};
+        m.orders.push({id:o.id,number:o.number,customerId:o.customerId,total:Number(o.total)||0,deliverOn:dayOf(o),late:dayOf(o)<date,items:(o.items||[]).map(it=>({productId:it.productId,qty:it.qty,price:it.price}))});
+        (o.items||[]).forEach(it=>{ m.products[it.productId]=r3((m.products[it.productId]||0)+it.qty); }); });
+      const stockOf=(pid)=>{ const p=db.products.find(x=>x.id===pid&&x.companyId===cid); return p?r3(Number(p.stock)||0):0; };
+      const drivers=Object.keys(men).map(id=>{ const m=men[id];
+        const products=Object.keys(m.products).map(pid=>{ const need=m.products[pid], have=stockOf(pid); return {productId:pid,qty:need,stock:have,short:r3(Math.max(0,need-have))}; });
+        m.orders.sort((a,b)=>a.deliverOn.localeCompare(b.deliverOn)||a.number.localeCompare(b.number));
+        return {deliveryManId:id,orderCount:m.orders.length,total:Math.round(m.orders.reduce((n,o)=>n+o.total,0)*100)/100,orders:m.orders,products,enough:!products.some(x=>x.short>0)};
+      }).sort((a,b)=>a.deliveryManId.localeCompare(b.deliveryManId));
+      return clone({date,drivers});
+    },
+    /* Owner / operator CONFIRMS: this delivery man goes out now. Stock goes down here (oldest batches first), the planned orders become "out for delivery".
+       input = { deliveryManId, orderIds? }  orderIds left out = all of his planned orders due today or earlier; a list = only those.
+       All or nothing: if stock is not enough for the orders together, nothing changes. */
+    startDelivery(input) {
+      const u=currentUserRaw(); if(!u || !['operator','owner'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{};
+      return transaction(d=>{
+        const cid=u.companyId, today=localDate();
+        const driver=d.users.find(x=>x.id===input.deliveryManId&&x.companyId===cid&&x.role==='delivery'&&x.active); if(!driver) throw new StoreError('validation');
+        assertOpenMonth(d,cid,today);
+        const dayOf=(o)=>o.deliverOn||o.assignedDate||o.date;
+        const due=d.orders.filter(o=>o.companyId===cid&&o.status==='assigned'&&o.deliveryManId===driver.id&&dayOf(o)<=today);
+        let pick=due;
+        if(input.orderIds!=null){
+          if(!Array.isArray(input.orderIds)||!input.orderIds.length||new Set(input.orderIds).size!==input.orderIds.length) throw new StoreError('validation');
+          pick=input.orderIds.map(id=>due.find(o=>o.id===id)); if(pick.some(o=>!o)) throw new StoreError('validation');
+        }
+        if(!pick.length) throw new StoreError('validation',{orders:'err_required'});
+        const need={}; pick.forEach(o=>(o.items||[]).forEach(it=>{ need[it.productId]=r3((need[it.productId]||0)+it.qty); }));
+        Object.keys(need).forEach(pid=>{ const p=d.products.find(x=>x.id===pid&&x.companyId===cid); if(!p||r3(Number(p.stock)||0)<need[pid]) throw new StoreError('validation',{stock:'err_stock'}); });
+        const now=new Date().toISOString();
+        pick.forEach(o=>{
+          o.items.forEach(it=>{ const al=allocateFIFO(d,cid,it.productId,it.qty); if(!al) throw new StoreError('validation',{stock:'err_stock'}); it.allocations=al; });
+          o.status='out_for_delivery'; o.assignedAt=now; o.assignedDate=today; o.dispatchedAt=now; o.dispatchedBy=u.id;
+        });
+        return pick;
+      });
+    },
+    /* Delivery plan: how much of each product is out for delivery on the days from..to (the planned delivery day), in total and per delivery man.
+       Owner / operator see everybody (or one delivery man); a delivery man sees only his own. Counts orders still out for delivery. */
+    deliveryPlan(input) {
+      const u=currentUserRaw(); if(!u || !u.companyId || !['owner','operator','delivery'].includes(u.role)) throw new StoreError('forbidden');
+      input=input||{}; const today=localDate();
+      const from=input.from==null||input.from===''?today:String(input.from), to=input.to==null||input.to===''?from:String(input.to), re=/^\d{4}-\d{2}-\d{2}$/;
+      if(!re.test(from)||!re.test(to)||from>to) throw new StoreError('validation',{from:'err_required'});
+      const only=u.role==='delivery'?u.id:(input.deliveryManId||'');
+      const dayOf=(o)=>o.deliverOn||o.assignedDate||String(o.assignedAt||'').slice(0,10)||o.date;
+      const orders=db.orders.filter(o=>o.companyId===u.companyId&&(o.status==='out_for_delivery'||o.status==='assigned')&&o.deliveryManId&&(!only||o.deliveryManId===only)&&dayOf(o)>=from&&dayOf(o)<=to);
+      const total={}, men={};
+      orders.forEach(o=>{ const m=men[o.deliveryManId]=men[o.deliveryManId]||{deliveryManId:o.deliveryManId,orders:0,products:{}}; m.orders++;
+        (o.items||[]).forEach(it=>{ total[it.productId]=r3((total[it.productId]||0)+it.qty); m.products[it.productId]=r3((m.products[it.productId]||0)+it.qty); }); });
+      const list=(obj)=>Object.keys(obj).map(id=>({productId:id,qty:obj[id]}));
+      return clone({from,to,orders:orders.length,products:list(total),drivers:Object.keys(men).map(id=>({deliveryManId:id,orders:men[id].orders,products:list(men[id].products)}))});
     },
     /* Delivery man: record what was delivered / returned / wasted and the payment received, for his own order. */
     reconcileDelivery(orderId, input) {
@@ -2227,24 +2440,116 @@
       if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
       transaction(d=>{
         if(d.accountClosures.some(x=>x.companyId===u.companyId&&x.month===month)) return;
+        if(month>localDate().slice(0,7)) return;   // only LOOKING at a month that has not started: no bills, no depreciation are created for it
         d.utilityTemplates.filter(t=>t.companyId===u.companyId&&t.active&&(t.type||'fixed')==='fixed'&&month>=(t.startMonth||String(t.createdAt||'').slice(0,7)||month)).forEach(t=>{
-          if(!d.utilityCosts.some(x=>x.companyId===u.companyId&&x.templateId===t.id&&x.month===month)) d.utilityCosts.push({id:uid('util'),companyId:u.companyId,templateId:t.id,name:t.name,nameBn:t.nameBn,month,date:month+'-01',amount:Number(t.amount),method:t.method,note:t.description||'',kind:'recurring',createdAt:new Date().toISOString()});
+          if(!d.utilityCosts.some(x=>x.companyId===u.companyId&&x.templateId===t.id&&x.month===month)) d.utilityCosts.push({id:uid('util'),companyId:u.companyId,templateId:t.id,name:t.name,nameBn:t.nameBn,month,date:month+'-01',amount:round2(t.amount),method:t.method,note:t.description||'',kind:'recurring',createdAt:new Date().toISOString()});
         });
         d.fixedAssets.filter(a=>a.companyId===u.companyId&&a.active).forEach(a=>{
           if(a.purchaseDate.slice(0,7)<=month&&!d.depreciationEntries.some(x=>x.companyId===u.companyId&&x.assetId===a.id&&x.month===month)){
             const depreciated=d.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.assetId===a.id&&x.month<month).reduce((sum,x)=>sum+Number(x.amount||0),0);
             const amount=a.rateMode==='percent'?Number(a.purchaseCost)*Number(a.ratePercent)/100:Number(a.monthlyAmount);
-            d.depreciationEntries.push({id:uid('dep'),companyId:u.companyId,assetId:a.id,month,date:month+'-01',amount:Math.min(Math.max(0,Number(a.purchaseCost)-depreciated),Math.max(0,amount)),note:'Auto-generated monthly depreciation',generated:true,createdAt:new Date().toISOString()});
+            d.depreciationEntries.push({id:uid('dep'),companyId:u.companyId,assetId:a.id,month,date:month+'-01',amount:round2(Math.min(Math.max(0,Number(a.purchaseCost)-depreciated),Math.max(0,amount))),note:'Auto-generated monthly depreciation',generated:true,createdAt:new Date().toISOString()});
           }
         });
       });
       return this.accountingMonth(month);
     },
     accountingMonth(month) { authorize('employee.manage'); const u=currentUserRaw(); return clone({utilities:db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month),templates:db.utilityTemplates.filter(x=>x.companyId===u.companyId),assets:db.fixedAssets.filter(x=>x.companyId===u.companyId),depreciation:db.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.month===month),closed:db.accountClosures.some(x=>x.companyId===u.companyId&&x.month===month)}); },
-    saveUtilityTemplate(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityTemplates.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount||0),name=text(input.name,100),type=input.type==='monthly'?'monthly':'fixed',start=/^\d{4}-\d{2}$/.test(input.startMonth||'')?input.startMonth:localDate().slice(0,7); if(input.id&&!row||!name||!Number.isFinite(amount)||amount<0||(type==='fixed'&&amount<=0)||!isMethod(input.method))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||name,description:text(input.description,300),type,startMonth:start,amount,method:input.method,active:input.active!==false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('ut'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityTemplates.push(x);return x;}return row;}); },
-    saveUtilityCost(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.utilityCosts.find(x=>x.id===input.id&&x.companyId===u.companyId):null,amount=Number(input.amount),month=text(input.month,7),tid=input.templateId===undefined?(row?row.templateId:null):(input.templateId||null),tpl=tid?d.utilityTemplates.find(x=>x.id===tid&&x.companyId===u.companyId):null,name=text(input.name,100)||(tpl?tpl.name:''); if(input.id&&!row||(tid&&!tpl)||!name||!Number.isFinite(amount)||amount<0||!/^\d{4}-\d{2}$/.test(month)||(input.status!=='unpaid'&&!isMethod(input.method))||d.accountClosures.some(x=>x.companyId===u.companyId&&(x.month===month||(row&&x.month===row.month))))throw new StoreError('validation'); const v={name,nameBn:text(input.nameBn,100)||(tpl?tpl.nameBn:name),month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:month+'-01',amount,method:input.status==='unpaid'?'':input.method,status:input.status==='unpaid'?'unpaid':'paid',paidDate:input.status==='unpaid'?'':((row&&row.paidDate)||''),note:text(input.note,500),kind:tpl?((tpl.type||'fixed')==='fixed'?'recurring':'variable'):'oneoff',templateId:tpl?tpl.id:null}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('util'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.utilityCosts.push(x);return x;}return row;}); },
-    saveFixedAsset(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.fixedAssets.find(x=>x.id===input.id&&x.companyId===u.companyId):null,cost=Number(input.purchaseCost),amount=Number(input.monthlyAmount||0),rate=Number(input.ratePercent||0),mode=input.rateMode==='percent'?'percent':'amount',name=text(input.name,100); if(input.id&&!row||!name||!Number.isFinite(cost)||cost<=0||!/^\d{4}-\d{2}-\d{2}$/.test(input.purchaseDate||'')||(mode==='percent'?(!Number.isFinite(rate)||rate<=0||rate>100):(!Number.isFinite(amount)||amount<=0)))throw new StoreError('validation'); const payMode=['account','owner','opening'].includes(input.payMode)?input.payMode:(row&&row.payMode)||'opening', payMethod=payMode==='account'?String(input.payMethod||''):''; if(payMode==='account'&&!cashPockets(d,u.companyId).includes(payMethod)) throw new StoreError('validation',{payMethod:'err_required'}); assertOpenMonth(d,u.companyId,input.purchaseDate); if(row) assertOpenMonth(d,u.companyId,row.purchaseDate); const v={name,nameBn:text(input.nameBn,100)||name,purchaseCost:cost,purchaseDate:input.purchaseDate,monthlyAmount:amount,ratePercent:rate,rateMode:mode,active:input.active!==false,payMode,payMethod}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('asset'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.fixedAssets.push(x);return x;}return row;}); },
-    saveDepreciationEntry(input) { authorize('employee.manage'); const u=currentUserRaw(); return transaction(d=>{const row=input.id?d.depreciationEntries.find(x=>x.id===input.id&&x.companyId===u.companyId):null,asset=d.fixedAssets.find(x=>x.id===(input.assetId||(row&&row.assetId))&&x.companyId===u.companyId),amount=Number(input.amount),month=text(input.month||(row&&row.month),7); if(input.id&&!row||!asset||!Number.isFinite(amount)||amount<0||!/^\d{4}-\d{2}$/.test(month)||d.accountClosures.some(x=>x.companyId===u.companyId&&(x.month===month||(row&&x.month===row.month))))throw new StoreError('validation'); const v={assetId:asset.id,month,date:/^\d{4}-\d{2}-\d{2}$/.test(input.date||'')?input.date:month+'-01',amount,note:text(input.note,500),generated:false}; if(row)Object.assign(row,v);else{const x=Object.assign({id:uid('dep'),companyId:u.companyId,createdAt:new Date().toISOString()},v);d.depreciationEntries.push(x);return x;}return row;}); },
+    /* Bills, fixed assets and depreciation. Every amount is saved to the paisa, no date or month is in the future, money can only leave a pocket this company
+       holds and that is switched on, and nothing is saved into (or moved out of) a closed month. Old rows that already use a switched-off account stay editable. */
+    saveUtilityTemplate(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const cid = u.companyId, row = input.id ? d.utilityTemplates.find((x) => x.id === input.id && x.companyId === cid) : null;
+        if (input.id && !row) throw new StoreError('validation');
+        const errors = {}, name = text(input.name, 100), type = input.type === 'monthly' ? 'monthly' : 'fixed', amount = round2(input.amount || 0);
+        if (!name) errors.name = 'err_required';
+        if (!Number.isFinite(amount) || amount < 0 || (type === 'fixed' && amount <= 0) || (Number(input.amount) > 0 && amount === 0)) errors.amount = 'err_required';
+        const rawStart = input.startMonth === undefined || input.startMonth === null ? '' : String(input.startMonth);
+        if (rawStart !== '' && !/^\d{4}-\d{2}$/.test(rawStart)) errors.startMonth = 'err_required';   // a broken month is refused, never turned into this month
+        const start = rawStart !== '' ? rawStart : ((row && row.startMonth) || localDate().slice(0, 7));
+        if (!row || String(input.method) !== row.method) { const mp = payMethodProblem(d, cid, input.method); if (mp) errors.method = mp; }
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        const v = { name, nameBn: text(input.nameBn, 100) || name, description: text(input.description, 300), type, startMonth: start, amount, method: input.method, active: input.active !== false };
+        if (row) Object.assign(row, v); else { const x = Object.assign({ id: uid('ut'), companyId: cid, createdAt: new Date().toISOString() }, v); d.utilityTemplates.push(x); return x; }
+        return row;
+      });
+    },
+    saveUtilityCost(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const cid = u.companyId, today = localDate(), row = input.id ? d.utilityCosts.find((x) => x.id === input.id && x.companyId === cid) : null;
+        if (input.id && !row) throw new StoreError('validation');
+        const errors = {}, month = text(input.month, 7), unpaid = input.status === 'unpaid';
+        const tid = input.templateId === undefined ? (row ? row.templateId : null) : (input.templateId || null), tpl = tid ? d.utilityTemplates.find((x) => x.id === tid && x.companyId === cid) : null;
+        if (tid && !tpl) throw new StoreError('validation');
+        const name = text(input.name, 100) || (tpl ? tpl.name : ''), amount = round2(input.amount);
+        if (!name) errors.name = 'err_required';
+        if (!Number.isFinite(amount) || amount < 0 || (Number(input.amount) > 0 && amount === 0)) errors.amount = 'err_required';
+        if (!/^\d{4}-\d{2}$/.test(month)) errors.month = 'err_required'; else if (month > nextMonthOf() && !(row && month === row.month)) errors.month = 'err_month_too_far';   // this month or next month (booking ahead is allowed)
+        const rawDate = input.date === undefined || input.date === null ? '' : String(input.date), date = rawDate !== '' ? rawDate : ((row && row.date) || (month + '-01' > today ? today : month + '-01'));   // booking ahead: the default day is today, never a future day
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.date = 'err_required'; else if (date > today && !(row && date === row.date)) errors.date = 'err_date_future';
+        const method = unpaid ? '' : String(input.method == null ? '' : input.method);
+        if (!unpaid && (!row || row.status === 'unpaid' || method !== row.method)) { const mp = payMethodProblem(d, cid, method); if (mp) errors.method = mp; }
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        assertOpenMonth(d, cid, month); if (row) assertOpenMonth(d, cid, row.month);
+        if (!unpaid) {   // cash leaves on the day paid: that day must be in an open month too (unless this edit leaves the payment as it was)
+          const wasPaid = row && row.status !== 'unpaid', payDay = (wasPaid && row.paidDate) || date;
+          if (!(wasPaid && method === row.method && amount === round2(row.amount) && payDay === (row.paidDate || row.date))) assertOpenMonth(d, cid, payDay);
+        }
+        const v = { name, nameBn: text(input.nameBn, 100) || (tpl ? tpl.nameBn : name), month, date, amount, method, status: unpaid ? 'unpaid' : 'paid', paidDate: unpaid ? '' : ((row && row.paidDate) || ''), note: text(input.note, 500), kind: tpl ? ((tpl.type || 'fixed') === 'fixed' ? 'recurring' : 'variable') : 'oneoff', templateId: tpl ? tpl.id : null };
+        if (row) Object.assign(row, v); else { const x = Object.assign({ id: uid('util'), companyId: cid, createdAt: new Date().toISOString() }, v); d.utilityCosts.push(x); return x; }
+        return row;
+      });
+    },
+    saveFixedAsset(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const cid = u.companyId, today = localDate(), row = input.id ? d.fixedAssets.find((x) => x.id === input.id && x.companyId === cid) : null;
+        if (input.id && !row) throw new StoreError('validation');
+        const errors = {}, name = text(input.name, 100), cost = round2(input.purchaseCost), mode = input.rateMode === 'percent' ? 'percent' : 'amount', amount = round2(input.monthlyAmount || 0), rate = Number(input.ratePercent || 0);
+        if (!name) errors.name = 'err_required';
+        if (!Number.isFinite(cost) || cost <= 0) errors.purchaseCost = 'err_required';
+        else if (row && cost < round2(d.depreciationEntries.filter((x) => x.companyId === cid && x.assetId === row.id).reduce((n, x) => n + (Number(x.amount) || 0), 0)) - 0.004) errors.purchaseCost = 'err_asset_below_dep';   // the cost cannot drop below what is already written off
+        const pdate = input.purchaseDate === undefined || input.purchaseDate === null ? '' : String(input.purchaseDate);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(pdate)) errors.purchaseDate = 'err_required'; else if (pdate > today && !(row && pdate === row.purchaseDate)) errors.purchaseDate = 'err_date_future';
+        if (mode === 'percent') { if (!Number.isFinite(rate) || rate <= 0 || rate > 100) errors.ratePercent = 'err_required'; }
+        else if (!Number.isFinite(amount) || amount <= 0) errors.monthlyAmount = 'err_required';
+        const payMode = ['account', 'owner', 'opening'].includes(input.payMode) ? input.payMode : (row && row.payMode) || 'opening', payMethod = payMode === 'account' ? String(input.payMethod || '') : '';
+        if (payMode === 'account') {
+          const same = row && row.payMode === 'account' && row.payMethod === payMethod;   // an old asset keeps the account it was bought from
+          const mp = same ? (cashPockets(d, cid).includes(payMethod) ? '' : 'err_required') : payMethodProblem(d, cid, payMethod); if (mp) errors.payMethod = mp;   // this company's own, switched-on account
+        }
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        assertOpenMonth(d, cid, pdate); if (row) assertOpenMonth(d, cid, row.purchaseDate);
+        const v = { name, nameBn: text(input.nameBn, 100) || name, purchaseCost: cost, purchaseDate: pdate, monthlyAmount: amount, ratePercent: Number.isFinite(rate) ? rate : 0, rateMode: mode, active: input.active !== false, payMode, payMethod };
+        if (row) Object.assign(row, v); else { const x = Object.assign({ id: uid('asset'), companyId: cid, createdAt: new Date().toISOString() }, v); d.fixedAssets.push(x); return x; }
+        return row;
+      });
+    },
+    saveDepreciationEntry(input) {
+      input = input || {}; authorize('employee.manage'); const u = currentUserRaw();
+      return transaction((d) => {
+        const cid = u.companyId, today = localDate(), row = input.id ? d.depreciationEntries.find((x) => x.id === input.id && x.companyId === cid) : null;
+        if (input.id && !row) throw new StoreError('validation');
+        const asset = d.fixedAssets.find((x) => x.id === (input.assetId || (row && row.assetId)) && x.companyId === cid);
+        if (!asset) throw new StoreError('validation', { assetId: 'err_required' });
+        const errors = {}, amount = round2(input.amount), month = text(input.month || (row && row.month), 7);
+        if (!Number.isFinite(amount) || amount < 0 || (Number(input.amount) > 0 && amount === 0)) errors.amount = 'err_required';
+        if (!/^\d{4}-\d{2}$/.test(month)) errors.month = 'err_required';
+        else if (month > nextMonthOf() && !(row && month === row.month)) errors.month = 'err_month_too_far';
+        else if (month < String(asset.purchaseDate || '').slice(0, 7) && !(row && month === row.month)) errors.month = 'err_dep_before_purchase';
+        if (Number.isFinite(amount) && !errors.amount) {   // all depreciation of one asset together can never be more than its cost (making an entry smaller is always allowed)
+          const others = d.depreciationEntries.filter((x) => x.companyId === cid && x.assetId === asset.id && (!row || x.id !== row.id)).reduce((n, x) => n + (Number(x.amount) || 0), 0);
+          if (round2(others + amount) > round2(asset.purchaseCost) + 0.004 && !(row && amount <= round2(row.amount))) errors.amount = 'err_dep_over_cost';
+        }
+        if (Object.keys(errors).length) throw new StoreError('validation', errors);
+        assertOpenMonth(d, cid, month); if (row) assertOpenMonth(d, cid, row.month);
+        const v = { assetId: asset.id, month, date: /^\d{4}-\d{2}-\d{2}$/.test(input.date || '') ? input.date : month + '-01', amount, note: text(input.note, 500), generated: false };
+        if (row) Object.assign(row, v); else { const x = Object.assign({ id: uid('dep'), companyId: cid, createdAt: new Date().toISOString() }, v); d.depreciationEntries.push(x); return x; }
+        return row;
+      });
+    },
     monthlyAccountStatement(month) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
       if(!/^\d{4}-\d{2}$/.test(month||'')) throw new StoreError('validation');
@@ -2259,7 +2564,7 @@
       const advances=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);
       const utilities=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
       const depreciation=db.depreciationEntries.filter(x=>x.companyId===u.companyId&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);
-      const paymentBalances=methods.map(method=>{const inflow=db.payments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const trIn=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.toMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), trOut=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.fromMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), partnerOut=db.partnerDistributions.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const supplierIn=db.supplierRefunds.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const stockOut=db.supplierPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const salaryOut=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.netPayable||0),0);const advanceOut=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const utilityOut=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.method===method&&x.month===month).reduce((n,x)=>n+Number(x.amount||0),0);const ownerOut=db.ownerWithdrawals.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const vatOut=db.vatPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), capIn=db.ownerCapital.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), assetOut=db.fixedAssets.filter(x=>x.companyId===u.companyId&&x.payMode==='account'&&x.payMethod===method&&inMonth({date:x.purchaseDate})).reduce((n,x)=>n+Number(x.purchaseCost||0),0);return {method,capIn,assetOut,vatOut,inflow:inflow+supplierIn+trIn+capIn,supplierIn,trIn,trOut,partnerOut,stockOut,salaryOut,advanceOut,utilityOut,ownerOut,outflow:stockOut+salaryOut+advanceOut+utilityOut+trOut+partnerOut+ownerOut+assetOut+vatOut,net:inflow+supplierIn+trIn+capIn-trOut-partnerOut-ownerOut-assetOut-vatOut-stockOut-salaryOut-advanceOut-utilityOut};});
+      const paymentBalances=methods.map(method=>{const inflow=db.payments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const trIn=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.toMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), trOut=db.accountTransfers.filter(x=>x.companyId===u.companyId&&x.fromMethod===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), partnerOut=db.partnerDistributions.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const supplierIn=db.supplierRefunds.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const stockOut=db.supplierPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const salaryOut=db.salaryPayouts.filter(x=>x.companyId===u.companyId&&x.method===method&&String(x.date||(x.month?x.month+'-01':'')).slice(0,7)===month).reduce((n,x)=>n+Number(x.netPayable||0),0);const advanceOut=db.salaryAdvances.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const utilityOut=db.utilityCosts.filter(x=>x.companyId===u.companyId&&x.status!=='unpaid'&&x.method===method&&String(x.paidDate||x.date||(x.month?x.month+'-01':'')).slice(0,7)===month).reduce((n,x)=>n+Number(x.amount||0),0);const ownerOut=db.ownerWithdrawals.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0);const vatOut=db.vatPayments.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), capIn=db.ownerCapital.filter(x=>x.companyId===u.companyId&&x.method===method&&inMonth(x)).reduce((n,x)=>n+Number(x.amount||0),0), assetOut=db.fixedAssets.filter(x=>x.companyId===u.companyId&&x.payMode==='account'&&x.payMethod===method&&inMonth({date:x.purchaseDate})).reduce((n,x)=>n+Number(x.purchaseCost||0),0);return {method,capIn,assetOut,vatOut,inflow:inflow+supplierIn+trIn+capIn,supplierIn,trIn,trOut,partnerOut,stockOut,salaryOut,advanceOut,utilityOut,ownerOut,outflow:stockOut+salaryOut+advanceOut+utilityOut+trOut+partnerOut+ownerOut+assetOut+vatOut,net:inflow+supplierIn+trIn+capIn-trOut-partnerOut-ownerOut-assetOut-vatOut-stockOut-salaryOut-advanceOut-utilityOut};});
       ensureLedger(u.companyId);
       const inc=buildAccountReports(db,u.companyId,month).income;   // same figures as the Income Statement
       const closure=db.accountClosures.find(x=>x.companyId===u.companyId&&x.month===month)||null;
@@ -2276,14 +2581,25 @@
       return clone(r?Object.assign({},r,{saved:true}):{month:localDate().slice(0,7),cash:{},saved:false});
     },
     accountOpeningSave(input) {
+      input = input || {};
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
-      if(!/^\d{4}-\d{2}$/.test(input.month||'')) throw new StoreError('validation');
+      if(!/^\d{4}-\d{2}$/.test(input.month||'')) throw new StoreError('validation',{month:'err_required'});
+      if(input.month>localDate().slice(0,7)) throw new StoreError('validation',{month:'err_month_future'});   // a start balance cannot start in the future
       return transaction(d=>{
-        const company=findCompany(d,u.companyId), cash={};
-        cashPockets(d,u.companyId).forEach(m=>{const v=Number((input.cash||{})[m]||0); if(!Number.isFinite(v)) throw new StoreError('validation'); cash[m]=Math.round(v*100)/100;});
-        let r=d.accountOpening.find(x=>x.companyId===u.companyId);
-        if(!r){r={id:uid('aop'),companyId:u.companyId};d.accountOpening.push(r);}
-        const from={}; Object.keys(r.cashFrom||{}).forEach(k=>{ if(cash[k]!==undefined && Number(cash[k])===Number((r.cash||{})[k]) && r.cashFrom[k]>=input.month) from[k]=r.cashFrom[k]; });   // keep an account's own start month unless its figure was edited
+        const cid=u.companyId, cash={}; let r=d.accountOpening.find(x=>x.companyId===cid);
+        const oldCash=(r&&r.cash)||{}, oldFrom=(r&&r.cashFrom)||{};
+        cashPockets(d,cid).forEach(m=>{
+          const v=round2((input.cash||{})[m]||0);
+          if(!Number.isFinite(v)||(v<0&&v!==Number(oldCash[m]))) throw new StoreError('validation',{cash:'err_required'});   // not a number or below zero (an old negative figure may stay as it is)
+          cash[m]=v;
+        });
+        if(!r){r={id:uid('aop'),companyId:cid};d.accountOpening.push(r);}
+        const from={}; Object.keys(oldFrom).forEach(k=>{ if(cash[k]!==undefined && Number(cash[k])===Number(oldCash[k]) && oldFrom[k]>=input.month) from[k]=oldFrom[k]; });   // keep an account's own start month unless its figure was edited
+        /* An opening line posts to the ledger on the 1st of its month. A NEW or CHANGED line (figure or month) must not land in, or move out of, a closed month. */
+        Object.keys(cash).forEach(k=>{
+          const nv=cash[k], ov=Number(oldCash[k])||0, nm=from[k]||input.month, om=oldFrom[k]||(r&&r.month);
+          if(nv!==ov||(nv&&nm!==om)){ if(nv) assertOpenMonth(d,cid,nm); if(ov) assertOpenMonth(d,cid,om); }
+        });
         Object.assign(r,{month:input.month,cash,cashFrom:from,updatedAt:new Date().toISOString(),updatedBy:u.id});
         return r;
       });
@@ -2326,7 +2642,7 @@
     },
     closeAccountsMonth(month) {
       const u=currentUserRaw(); if(!u||u.role!=='owner') throw new StoreError('forbidden');
-      return transaction(d=>{if(!/^\d{4}-\d{2}$/.test(month)||d.accountClosures.some(x=>x.companyId===u.companyId&&x.month===month))throw new StoreError('validation');const missing=d.utilityTemplates.some(t=>t.companyId===u.companyId&&t.active&&!d.utilityCosts.some(x=>x.companyId===u.companyId&&x.templateId===t.id&&x.month===month));if(missing)throw new StoreError('account_review_required');const x={id:uid('close'),companyId:u.companyId,month,closedAt:new Date().toISOString(),closedBy:u.id};d.accountClosures.push(x);return x;});
+      return transaction(d=>{if(/^\d{4}-\d{2}$/.test(month||'')){ if(month>=localDate().slice(0,7))throw new StoreError('validation',{month:'err_close_not_ended'});   /* only a month that has finished */ const ob=d.accountOpening.find(x=>x.companyId===u.companyId); if(ob&&month>ob.month){ const pm=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7))-2,1)).toISOString().slice(0,7); if(!d.accountClosures.some(x=>x.companyId===u.companyId&&x.month===pm))throw new StoreError('validation',{month:'err_close_previous'}); } }if(!/^\d{4}-\d{2}$/.test(month||'')||d.accountClosures.some(x=>x.companyId===u.companyId&&x.month===month))throw new StoreError('validation');const missing=d.utilityTemplates.some(t=>t.companyId===u.companyId&&t.active&&!d.utilityCosts.some(x=>x.companyId===u.companyId&&x.templateId===t.id&&x.month===month));if(missing)throw new StoreError('account_review_required');const x={id:uid('close'),companyId:u.companyId,month,closedAt:new Date().toISOString(),closedBy:u.id};d.accountClosures.push(x);return x;});
     },
 
     /* Employee & payroll: every lookup and write is scoped to the signed-in company. */

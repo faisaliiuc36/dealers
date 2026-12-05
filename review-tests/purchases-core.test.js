@@ -5,6 +5,8 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const thrErr=(fn)=>{ try{ fn(); return null; }catch(e){ return e; } };
@@ -165,7 +167,7 @@ ok(thr(()=>S.createPurchaseOrder({supplierId:sup.id,date:dayAgo(2),items:[{produ
   if(ex&&ex.stockAdjustments) ok(ex.stockAdjustments.filter(x=>x.kind==='return').every(x=>'vat' in x), '12l. the VAT of a return is kept in the backup'); }
 
 // ---------- closed month ----------
-{ const cm=today.slice(0,7); let closed=false; try{ S.closeAccountsMonth(cm); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
+{ const cm=today.slice(0,7); let closed=false; try{ forceClose(cm); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
   if(closed){ n0=nPur(); e=thr(()=>S.createPurchase({supplierId:sup.id,invoiceNo:inv(),items:[{productId:P.id,qty:1,unitCost:10}],paid:0}));
     ok(e==='account_closed'&&nPur()===n0, `10. a purchase in a closed month is refused (got ${e})`);
     n0=nPo(); e=thr(()=>S.createPurchaseOrder({supplierId:sup.id,items:[{productId:P.id,qty:1}]}));

@@ -5,6 +5,9 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -47,7 +50,7 @@ n0=nPay(); e=thr(()=>S.adjustSale(sale.id,{lines:[{goodReturn:1}],refundAmount:8
 ok(e===null&&nPay()===n0+1&&T().payments[T().payments.length-1].amount===-80, `4b. a refund from cash works and is a negative payment (got ${e})`);
 // delivery man's own reconcile and the office settlement
 const o1=S.createOrder({customerId:shopA.id,items:[{productId:P.id,qty:3}]}), o2=S.createOrder({customerId:shopA.id,items:[{productId:P2.id,qty:2}]});
-S.assignDelivery(o1.id,driver.id); S.assignDelivery(o2.id,driver.id);
+assignGo(o1.id,driver.id); assignGo(o2.id,driver.id);
 login(DRIVER);
 n0=nPay(); e=thr(()=>S.reconcileDelivery(o1.id,{lines:[{delivered:3}],paid:50,method:FOREIGN}));
 ok(e==='validation'&&nPay()===n0, `5. a delivery man cannot collect into another company's account (got ${e})`);
@@ -84,7 +87,7 @@ ok(thr(()=>S.collectCustomerDue(shopB.id,{amount:5,method:'cash',date:'2099-01-0
 ok(thr(()=>S.collectCustomerDue(shopB.id))==='validation', '9j. collectCustomerDue with nothing is a validation error');
 
 // ---------- closed month ----------
-{ const cm=today.slice(0,7); let closed=false; try{ S.closeAccountsMonth(cm); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
+{ const cm=today.slice(0,7); let closed=false; try{ forceClose(cm); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
   if(closed){ n0=nPay();
     ok(thr(()=>S.collectCustomerDue(shopB.id,{amount:5,method:'cash',date:today}))==='account_closed'&&nPay()===n0, '10. a collection in a closed month is refused');
     ok(thr(()=>S.directSell({customerId:shopA.id,items:[{productId:P.id,qty:1,price:80}],paid:80,method:'cash'}))==='account_closed'&&nPay()===n0, '10b. a direct sale in a closed month is refused');

@@ -8,15 +8,15 @@
 
   const NAV = {
     super_admin: [['dashboard', 'home'], ['companies', 'building'], ['reprocess', 'clipboard'], ['backup', 'archive'], ['access', 'shield']],
-    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['payaccounts', 'wallet'], ['partners', 'users'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['journal', 'layers'], ['vatreturn', 'clipboard'], ['team', 'users'], ['access', 'shield']],
-    operator: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues','wallet'], ['access', 'shield']],
+    owner: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['plan', 'calendar'], ['dispatch', 'truck'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues', 'wallet'], ['payaccounts', 'wallet'], ['partners', 'users'], ['employees', 'users'], ['accounts', 'wallet'], ['monthly', 'clipboard'], ['journal', 'layers'], ['vatreturn', 'clipboard'], ['team', 'users'], ['access', 'shield']],
+    operator: [['dashboard', 'home'], ['reports', 'trend'], ['orders', 'clipboard'], ['plan', 'calendar'], ['dispatch', 'truck'], ['settlement', 'settle'], ['customers', 'store'], ['products', 'box'], ['stock', 'layers'], ['suppliers','truck'], ['purchases','cart'], ['imports','upload'], ['payments', 'wallet'], ['dues','wallet'], ['access', 'shield']],
     salesman: [['dashboard', 'home'], ['orders', 'clipboard'], ['customers', 'store'], ['products', 'box'], ['payments', 'wallet'], ['access', 'shield']],
     delivery: [['dashboard', 'home'], ['deliveries', 'truck'], ['dues','wallet'], ['payments', 'wallet'], ['access', 'shield']]
   };
 
   // Sidebar / More-sheet groups (owner and operator). Dashboard stays on top and "My Access" at the bottom, ungrouped.
   const NAV_GROUPS = [
-    ['nav_g_sell', ['orders', 'settlement', 'customers']],
+    ['nav_g_sell', ['orders', 'plan', 'dispatch', 'settlement', 'customers']],
     ['nav_g_stock', ['products', 'stock', 'suppliers', 'purchases']],
     ['nav_g_money', ['payments', 'dues', 'payaccounts', 'partners']],
     ['nav_g_employees', ['employees', 'team']],
@@ -89,7 +89,7 @@
     super_admin: 'bg-ink-800 text-white', owner: 'bg-brand-100 text-brand-800', operator: 'bg-sky-100 text-sky-700',
     salesman: 'bg-amber-100 text-amber-700', delivery: 'bg-violet-100 text-violet-700'
   };
-  const STATUS_BAR = { pending: 'bg-amber-400', out_for_delivery: 'bg-violet-500', delivered: 'bg-emerald-500', cancelled: 'bg-rose-400' };
+  const STATUS_BAR = { pending: 'bg-amber-400', assigned: 'bg-sky-500', out_for_delivery: 'bg-violet-500', delivered: 'bg-emerald-500', cancelled: 'bg-rose-400' };
   const WEEKDAYS = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], bn: ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহ', 'শুক্র', 'শনি'] };
 
   const blankCompany = () => ({ code: '', nameEn: '', nameBn: '', logo: '', address: '', addressBn: '', phone: '', email: '', printLanguage: 'bn', paymentMethods: ['cash'] });
@@ -210,6 +210,7 @@
           locale: Object.assign({}, base, { rangeSeparator: '  →  ' }),
           disableMobile: true,
           maxDate: c.max || null,
+          minDate: c.min || null,
           allowInput: false,
           monthSelectorType: 'static',
           showMonths: 1,
@@ -317,7 +318,7 @@
         modal: null, // 'company' | 'owner' | 'confirm' | operational forms
         productForm: {}, batchForm: {}, batchProductId: '', supplierForm: {}, purchaseForm: {supplierId:'',invoiceNo:'',items:[],paid:0,paidFull:false,date:Store.localDate(),method:'cash'}, poForm: {supplierId:'',items:[],date:Store.localDate(),note:''}, purQ:'', purChip:'all', purTab:'all', purView:null, purNote:false, supplierPaymentForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, supplierRefundForm: {supplierId:'',amount:0,date:Store.localDate(),method:'cash'}, payAccountForm: {}, transferForm: {}, withdrawForm: {}, capitalForm: {}, vatForm: {}, woForm: {}, billPayForm: {}, reportAccount: '', partnerForm: {}, distForm: {}, accountTypes: ['bkash','nagad','rocket','bank_transfer'], selectedSupplier: '', employeeForm:{}, advanceForm:{date:Store.localDate(),amount:0,method:'cash',note:''}, payrollForm:{month:Store.localDate().slice(0,7),date:Store.localDate(),advanceDeduction:0,method:'cash',customDeductions:[],note:''}, selectedEmployee:'', accountMonth:Store.localDate().slice(0,7), utilityTemplateForm:{name:'',nameBn:'',amount:0,method:'cash',active:true}, utilityCostForm:{name:'',nameBn:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,method:'cash',note:'',kind:'oneoff'}, assetForm:{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true}, depreciationForm:{assetId:'',month:Store.localDate().slice(0,7),date:Store.localDate(),amount:0,note:''}, accountData:{utilities:[],templates:[],assets:[],depreciation:[],closed:false}, accountStatement:null, accountReviewed:false, acTab:'income', obForm:{month:Store.localDate().slice(0,7),cash:{}}, moreMenu:false, theme: (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'), jrMonth:Store.localDate().slice(0,7), vrMonth:Store.localDate().slice(0,7), vr:null, jrTab:'entries', jr:null, jrRows:[], jrTotal:0, jrKinds:[], jrFilter:{account:'*',kind:'*',q:'',all:false,offset:0}, jrTrial:null, jrRec:null, acStatus:null, acReport:null, arCompanyId:'', arMonth:Store.localDate().slice(0,7), arRows:[],
         orderForm: {editId:'',customerId:'',date:Store.localDate(),items:[],discount:0,discountMode:'percent',vat:0,vatMode:'percent',note:''}, orderQ:'', orderAdj:false,
-        dispatchOrder:null, dispatchDriverId:'', cancelOrderRow:null, cancelReason:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
+        ds:{date:'',drivers:[],loaded:false}, planPg:{day:'',sel:{},driverId:''}, replanRow:null, replanForm:{driverId:'',on:''}, startRow:null, startPick:{}, outNow:[], dispatchOrder:null, dispatchDriverId:'', dispatchLines:[], dispatchOn:'', planOpen:false, planForm:{from:'',to:'',driverId:''}, plan:null, cancelOrderRow:null, cancelReason:'', reconcileOrder:null, settle:{driverId:'',date:Store.localDate(),allDates:false,entries:{},adj:[],note:'',editId:''}, settleView:null, reconcileForm:{lines:[],paid:0,method:'cash'}, dueCustomer:null, shopForm:{}, shopView:null, shopLedger:null, dueFilter:'all', salesmanFilter:'all', dueForm:{amount:0,date:Store.localDate(),method:'cash',note:''}, importKind:'products', importRows:[], importErrors:[], importPreview:[], importValidCount:0,
         form: blankCompany(), editingId: null,
         ownerForm: blankOwner(), ownerCompany: null, ownerUsers: [], currentOwner: null,
         confirm: { type: '', company: null, typed: '' },
@@ -391,6 +392,7 @@
           if (!isSuper) this.resetImport();
           if (had && !this.user) { this.closeModal(); this.toast('e_session_ended', 'error'); }
           if (this.user && this.page === 'settlement') this.loadSettle();
+          if (this.user && this.page === 'dispatch') this.loadDispatch();
         },
         navItems() {
           return this.user ? NAV[this.user.role].map(([id, icon]) => ({ id, icon })) : [];
@@ -407,6 +409,8 @@
           /* Delivery man: open on the orders still to deliver, so the day's work is the first thing on screen. */
           if (this.user && this.user.role === 'delivery' && this.page === 'deliveries' && this.statusFilter === 'all' && !this.dateFrom && !this.dateTo && this.data.orders.some((o) => o.status === 'out_for_delivery')) this.statusFilter = 'out_for_delivery';
           if (this.page === 'settlement') this.loadSettle();
+          if (this.page === 'dispatch') this.loadDispatch();
+          if (this.page === 'plan') this.initPlanPage();
           this.moreMenu = false;
           this.closeModal();
           window.scrollTo(0, 0);
@@ -611,7 +615,8 @@
 
 
         loadOpening() { if (this.user && this.user.role === 'owner') { const o = Store.accountOpeningGet(); this.obForm = { month: o.month, cash: Object.assign({}, o.cash) }; } },
-        saveOpening() { this.guard(() => { Store.accountOpeningSave(this.obForm); this.loadOpening(); this.loadAcReport(); this.toast('ob_saved'); }); },
+        dpOpeningMonth() { const c = this.dpMonth(this.obForm, 'month'); c.max = Store.localDate().slice(0, 7); return c; },   // an opening balance cannot start in a month that has not begun
+        saveOpening() { this.errors = {}; this.formError = ''; this.guard(() => { Store.accountOpeningSave(this.obForm); this.loadOpening(); this.loadAcReport(); this.toast('ob_saved'); }); },
         companyMethods() {
           const base = this.accountKeys((this.company && this.company.paymentMethods) || []);
           const extra = Object.keys((this.obForm && this.obForm.cash) || {}).filter((k) => Number(this.obForm.cash[k]) && !base.includes(k));
@@ -645,9 +650,9 @@
         sortedCapital() { return (this.data.ownerCapital || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
         loadVatReturn() { this.guard(() => { this.vr = Store.vatReturn(this.vrMonth); }); },
         setVrMonth(v) { this.vrMonth = v; this.loadVatReturn(); },
-        openVat() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); let due = 0; try { due = Math.max(0, Store.vatReturn(Store.localDate().slice(0,7)).closing); } catch (e) { /* hint only */ } this.vatForm = { method: r[0] ? r[0].method : '', amount: due || '', date: Store.localDate(), note: '' }; this.modal = 'vat'; },
+        openVat() { this.errors = {}; this.formError = ''; const r = this.pocketRows(); let due = 0; try { due = Math.max(0, Store.vatReturn(Store.localDate().slice(0,7)).closing); } catch (e) { /* hint only */ } this.vatForm = { method: r[0] ? r[0].method : '', amount: due || '', due, date: Store.localDate(), note: '' }; this.modal = 'vat'; },
         saveVat() { const f = this.vatForm; this.guard(() => { Store.payVat({ method: f.method, amount: f.amount === '' ? NaN : Number(f.amount), date: f.date, note: f.note }); this.closeModal(); this.refresh(); if (this.page === 'vatreturn') this.loadVatReturn(); this.toast('ok_vat_saved'); }); },
-        vatDateConfig() { return this.singleDateConfig(this.vatForm.date, (v) => { this.vatForm.date = v; }); },
+        vatDateConfig() { return this.dpPastDate(this.vatForm, 'date'); },
         sortedVat() { return (this.data.vatPayments || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); },
         openWriteOff(c) { this.errors = {}; this.formError = ''; this.dueCustomer = c; this.woForm = { amount: Number(c.due) || 0, date: Store.localDate(), note: '' }; this.modal = 'writeoff'; },
         saveWriteOff() { this.errors = {}; if (this.guard(() => { Store.writeOffCustomerDue(this.dueCustomer.id, this.woForm); })) { this.refresh(); this.closeModal(); this.toast('ok_writeoff_saved'); } },
@@ -738,21 +743,21 @@
         assetName(id) { const a=((this.accountData.assets)||[]).find(x=>x.id===id); return a?this.loc(a,'name','nameBn'):'—'; },
         assetRate(a) { return a.rateMode==='percent' ? this.n(a.ratePercent)+'%' : this.taka(a.monthlyAmount); },
         accAdd() { ({costs:()=>this.openUtilityCost(), rec:()=>this.openUtilityTemplate(), assets:()=>this.openAsset(), dep:()=>this.openDepreciation()})[this.accTab](); },
-        openUtilityTemplate(x) { this.utilityTemplateForm=x?Object.assign({description:'',type:'fixed'},x,{type:x.type||'fixed',startMonth:x.startMonth||String(x.createdAt||'').slice(0,7)||this.accountMonth}):{name:'',nameBn:'',description:'',type:'fixed',amount:0,method:'cash',startMonth:this.accountMonth,active:true}; this.modal='util_template'; },
+        openUtilityTemplate(x) { this.errors={}; this.formError=''; this.utilityTemplateForm=x?Object.assign({description:'',type:'fixed'},x,{type:x.type||'fixed',startMonth:x.startMonth||String(x.createdAt||'').slice(0,7)||this.accountMonth}):{name:'',nameBn:'',description:'',type:'fixed',amount:0,method:'cash',startMonth:this.accountMonth,active:true}; this.modal='util_template'; },
         utType(u) { return (u&&u.type)||'fixed'; },
         utilityHeads() { return (this.accountData.templates||[]).filter(x=>x.active!==false); },
         s2UtilType() { return this.s2Field(this.utilityTemplateForm, 'type', [{id:'fixed',text:this.t('ut_type_fixed')},{id:'monthly',text:this.t('ut_type_monthly')}], { label: this.t('ut_f_utype'), search: false }); },
         s2Utility() { return this.s2Field(this.utilityCostForm, 'templateId', [{id:'none',text:this.t('ut_other')}].concat(this.utilityHeads().map(h=>({id:h.id,text:this.loc(h,'name','nameBn')+' · '+this.t('ut_tag_'+this.utType(h))}))), { label: this.t('ut_f_utility'), onSet: (v)=>{ const f=this.utilityCostForm; if(v==='none') return; const h=(this.accountData.templates||[]).find(x=>x.id===v); if(h){ f.name=h.name; f.nameBn=h.nameBn; f.method=h.method; if(!Number(f.amount)) f.amount=h.amount; } } }); },
-        openUtilityCost(x) { this.utilityCostForm=x?Object.assign({},x,{templateId:x.templateId||'none'}):{templateId:'none',name:'',nameBn:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,method:'cash',note:'',kind:'oneoff',unpaid:false}; if(x) this.utilityCostForm.unpaid=x.status==='unpaid'; this.modal='util_cost'; },
-        openAsset(x) { const rows=this.pocketRows(), first=rows[0]?rows[0].method:'__opening'; this.assetForm=x?Object.assign({},x,{payFrom:x.payMode==='account'&&x.payMethod?x.payMethod:(x.payMode==='owner'?'__owner':'__opening')}):{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true,payFrom:first}; this.modal='asset'; },
-        openDepreciation(x) { this.depreciationForm=x?Object.assign({},x):{assetId:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,note:''}; this.modal='depreciation'; },
+        openUtilityCost(x) { this.errors={}; this.formError=''; this.utilityCostForm=x?Object.assign({},x,{templateId:x.templateId||'none'}):{templateId:'none',name:'',nameBn:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,method:'cash',note:'',kind:'oneoff',unpaid:false}; if(x) this.utilityCostForm.unpaid=x.status==='unpaid'; this.modal='util_cost'; },
+        openAsset(x) { this.errors={}; this.formError=''; const rows=this.pocketRows(), first=rows[0]?rows[0].method:'__opening'; this.assetForm=x?Object.assign({},x,{payFrom:x.payMode==='account'&&x.payMethod?x.payMethod:(x.payMode==='owner'?'__owner':'__opening')}):{name:'',nameBn:'',purchaseCost:0,purchaseDate:Store.localDate(),rateMode:'amount',monthlyAmount:0,ratePercent:0,active:true,payFrom:first}; this.modal='asset'; },
+        openDepreciation(x) { this.errors={}; this.formError=''; this.depreciationForm=x?Object.assign({},x):{assetId:'',month:this.accountMonth,date:this.accountMonth+'-01',amount:0,note:''}; this.modal='depreciation'; },
         accDone() { this.closeModal(); this.refresh(); this.loadAccountMonth(); this.toast('ok_acc_saved'); },
         saveUtilityTemplateForm() { this.guard(()=>{Store.saveUtilityTemplate(this.utilityTemplateForm);this.accDone();}); },
         saveUtilityCostForm() { this.guard(()=>{const f=this.utilityCostForm;Store.saveUtilityCost(Object.assign({},f,{month:this.accountMonth,status:f.unpaid?'unpaid':'paid',templateId:f.templateId==='none'?'':f.templateId}));this.accDone();}); },
         saveAssetForm() { const f=this.assetForm, pf=f.payFrom||'__opening', payMode=pf==='__owner'?'owner':(pf==='__opening'?'opening':'account'); this.guard(()=>{Store.saveFixedAsset(Object.assign({},f,{payMode,payMethod:payMode==='account'?pf:''}));this.accDone();}); },
         saveDepreciationForm() { this.guard(()=>{Store.saveDepreciationEntry(Object.assign({},this.depreciationForm,{month:this.accountMonth}));this.accDone();}); },
         printAccountStatement() { window.print(); },
-        closeAccountMonth() { if(!this.user||this.user.role!=='owner'){this.toast('e_forbidden','error');return;} if(!this.accountReviewed){this.toast('account_review_required','error');return;} if(!window.confirm(this.t('ma_confirm')))return; this.guard(()=>{Store.closeAccountsMonth(this.accountMonth);this.loadAccountMonth();}); },
+        closeAccountMonth() { if(!this.user||this.user.role!=='owner'){this.toast('e_forbidden','error');return;} if(!this.accountReviewed){this.toast('account_review_required','error');return;} if(!window.confirm(this.t('ma_confirm')))return; this.errors={}; this.guard(()=>{Store.closeAccountsMonth(this.accountMonth);this.loadAccountMonth();}); if(this.errors&&this.errors.month) this.toast(this.errors.month,'error'); },
 
         /* --------------------------------------------------------- helpers */
         /* ------------------------------------------------ employee & payroll */
@@ -1097,7 +1102,7 @@
           return {
             active: 'badge-green', delivered: 'badge-green', ok: 'badge-green',
             suspended: 'badge-red', cancelled: 'badge-red', low: 'badge-amber', out: 'badge-red', inactive: 'badge-slate',
-            pending: 'badge-amber', out_for_delivery: 'badge-violet'
+            pending: 'badge-amber', assigned: 'badge-blue', out_for_delivery: 'badge-violet'
           }[status] || 'badge-slate';
         },
 
@@ -1410,9 +1415,120 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
           }).join('');
           this.openPrint('দৈনিক হিসাব', body, '@page{size:A4;margin:8mm}');
         },
-        openAssign(o) { this.dispatchOrder=o; this.dispatchDriverId=this.data.users.find(x=>x.role==='delivery'&&x.active)?.id||''; this.modal='assign'; },
-        assignOrder() { this.guard(()=>{Store.assignDelivery(this.dispatchOrder.id,this.dispatchDriverId);this.refresh();this.closeModal();this.toast('Delivery assigned');}); },
-        openReconcile(o) { this.reconcileOrder=o; this.reconcileForm={lines:o.items.map(x=>({delivered:x.qty,goodReturn:0,wastage:0})),paid:0,method:'cash'}; this.modal='reconcile'; },
+        /* Assign dialog: the office reviews each line first. "Sending" starts at the ordered quantity (or what is in stock, if that is less) and can be lowered. */
+        openAssign(o) {
+          this.errors={}; this.formError=''; this.dispatchOrder=o; this.dispatchOn=Store.localDate();
+          this.dispatchLines=o.items.map(it=>{ const have=this.availOf(it.productId).free; return String(Math.min(Number(it.qty)||0,have)); });
+          this.dispatchDriverId=this.data.users.find(x=>x.role==='delivery'&&x.active)?.id||''; this.modal='assign';
+        },
+        dispatchStock(it) { return this.availOf(it.productId).free; },
+        dispatchPlanned(it) { return this.availOf(it.productId).planned; },
+        dispatchShort() { const o=this.dispatchOrder; return !!o && o.items.some((it,i)=>(Number(this.dispatchLines[i])||0)<Number(it.qty)-0.0005); },
+        dispatchOnConfig() { const c=this.dpField(this,'dispatchOn'); const t=new Date(Store.localDate()+'T00:00:00'); t.setDate(t.getDate()+30); const pad=(n)=>String(n).padStart(2,'0'); c.min=Store.localDate(); c.max=t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); return c; },
+        dispatchDay(k) { const t=new Date(Store.localDate()+'T00:00:00'); t.setDate(t.getDate()+(k==='tomorrow'?1:0)); const pad=(n)=>String(n).padStart(2,'0'); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); },
+        setDispatchDay(k) { this.dispatchOn=this.dispatchDay(k); },
+        assignOrder() { this.guard(()=>{ const short=this.dispatchShort(); Store.assignDelivery(this.dispatchOrder.id,this.dispatchDriverId,{lines:this.dispatchLines.map(q=>({qty:q})),deliverOn:this.dispatchOn}); this.refresh();this.closeModal();this.toast(short?'ok_assigned_split':'ok_assigned'); }); },
+        /* ---- Delivery Plan page: orders waiting to be planned + what is planned for the chosen day, per delivery man. ---- */
+        initPlanPage() {
+          const t=Store.localDate(); const first=this.data.users.find(x=>x.role==='delivery'&&x.active);
+          this.planPg={day:t,sel:{},driverId:(this.planPg.driverId&&this.data.users.some(x=>x.id===this.planPg.driverId))?this.planPg.driverId:(first?first.id:'')};
+        },
+        /* Stock in hand, quantity already planned (promised, not out yet) and what is still free to plan. Same rule as the store. */
+        availOf(pid) {
+          const p=this.byId('products',pid); const stock=p?Math.max(0,Number(p.stock)||0):0; let planned=0;
+          this.data.orders.forEach(o=>{ if(o.status==='assigned') (o.items||[]).forEach(it=>{ if(it.productId===pid) planned+=Number(it.qty)||0; }); });
+          planned=Math.round(planned*1000)/1000; return {stock,planned,free:Math.max(0,Math.round((stock-planned)*1000)/1000)};
+        },
+        planStockRows() { return this.data.products.map(p=>Object.assign({productId:p.id,name:this.productName(p.id),unit:p.unit||''},this.availOf(p.id))).filter(r=>r.stock>0||r.planned>0).sort((a,b)=>a.name.localeCompare(b.name)); },
+        planDay() { return this.planPg.day || Store.localDate(); },
+        planDayCfg() { const c=this.dpField(this.planPg,'day',()=>{ this.planPg.sel={}; }); const t=new Date(Store.localDate()+'T00:00:00'); t.setDate(t.getDate()+30); const pad=(n)=>String(n).padStart(2,'0'); c.min=Store.localDate(); c.max=t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); return c; },
+        setPlanPgDay(k) { this.planPg.day=this.dispatchDay(k); },
+        s2PlanPgDriver() { return this.s2Field(this.planPg,'driverId',this.data.users.filter(x=>x.role==='delivery'&&x.active).map(u=>({id:u.id,text:this.pname(u)})),{label:this.t('select_driver'),placeholder:this.t('select_driver'),search:false}); },
+        planPending() { return this.data.orders.filter(o=>o.status==='pending'&&!o.direct).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.number).localeCompare(String(b.number))); },
+        planOrderText(o) { return (o.items||[]).map(it=>this.productName(it.productId)+' × '+this.n(it.qty)).join(', '); },
+        planDayOrders(day) { const t=Store.localDate(); return this.data.orders.filter(o=>o.status==='assigned'&&o.deliveryManId&&(day===t?(o.deliverOn||o.date)<=day:o.deliverOn===day)); },
+        planDayCount(k) { return this.planDayOrders(this.dispatchDay(k)).length; },
+        planGroups() {
+          const rows=this.planDayOrders(this.planDay()), men={};
+          rows.forEach(o=>{ const m=men[o.deliveryManId]=men[o.deliveryManId]||{id:o.deliveryManId,orders:[],need:{}}; m.orders.push(o); (o.items||[]).forEach(it=>{ m.need[it.productId]=Math.round(((m.need[it.productId]||0)+it.qty)*1000)/1000; }); });
+          return Object.keys(men).map(id=>{ const m=men[id]; return {id,orders:m.orders.sort((a,b)=>String(a.number).localeCompare(String(b.number))),total:m.orders.reduce((n,o)=>n+(Number(o.total)||0),0),products:this.dsProducts(Object.keys(m.need).map(pid=>{ const have=Math.max(0,Number((this.byId('products',pid)||{}).stock)||0); return {productId:pid,qty:m.need[pid],stock:have,short:Math.max(0,Math.round((m.need[pid]-have)*1000)/1000)}; }))}; });
+        },
+        planSelIds() { return this.planPending().filter(o=>this.planPg.sel[o.id]).map(o=>o.id); },
+        planSelAll() { const all=this.planSelIds().length===this.planPending().length&&this.planPending().length>0; const sel={}; if(!all) this.planPending().forEach(o=>{ sel[o.id]=true; }); this.planPg.sel=sel; },
+        /* Selected orders: product totals against the stock in hand (warning only; the hard check is when the delivery starts). */
+        planSelCalc() {
+          const need={}; let total=0; const list=this.planPending().filter(o=>this.planPg.sel[o.id]);
+          list.forEach(o=>{ total+=Number(o.total)||0; (o.items||[]).forEach(it=>{ need[it.productId]=Math.round(((need[it.productId]||0)+it.qty)*1000)/1000; }); });
+          const products=this.dsProducts(Object.keys(need).map(pid=>{ const have=this.availOf(pid).free; return {productId:pid,qty:need[pid],stock:have,short:Math.max(0,Math.round((need[pid]-have)*1000)/1000)}; }));
+          const single=list.some(o=>(o.items||[]).some(it=>this.availOf(it.productId).free<it.qty));
+          return {count:list.length,total,products,enough:!products.some(x=>x.short>0),single};
+        },
+        doPlan() {
+          this.guard(()=>{
+            const ids=this.planSelIds(); if(!ids.length) { this.formError='err_required'; return; }
+            const day=this.planDay(); Store.planDelivery({orderIds:ids,deliveryManId:this.planPg.driverId,deliverOn:day});
+            this.planPg.sel={}; this.refresh(); this.toast('ok_planned');
+          });
+        },
+        openReplan(o) { this.errors={}; this.formError=''; this.replanRow=o; this.replanForm={driverId:o.deliveryManId,on:o.deliverOn||Store.localDate()}; this.modal='replan'; },
+        replanDayCfg() { const c=this.dpField(this.replanForm,'on'); const t=new Date(Store.localDate()+'T00:00:00'); t.setDate(t.getDate()+30); const pad=(n)=>String(n).padStart(2,'0'); c.min=Store.localDate(); c.max=t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); return c; },
+        s2ReplanDriver() { return this.s2Field(this.replanForm,'driverId',this.data.users.filter(x=>x.role==='delivery'&&x.active).map(u=>({id:u.id,text:this.pname(u)})),{label:this.t('select_driver'),placeholder:this.t('select_driver'),search:false}); },
+        saveReplan() { this.guard(()=>{ Store.replanDelivery({orderIds:[this.replanRow.id],deliveryManId:this.replanForm.driverId,deliverOn:this.replanForm.on}); this.refresh(); this.closeModal(); this.toast('ok_replanned'); }); },
+        /* ---- Delivery start page: one card per delivery man with planned orders due today. Owner / operator confirms, then stock goes down. ---- */
+        loadDispatch() {
+          try { const r=Store.dispatchSummary({}); this.ds={date:r.date,drivers:r.drivers,loaded:true}; }
+          catch(e) { this.ds={date:Store.localDate(),drivers:[],loaded:true}; }
+          const t=Store.localDate(); this.outNow=[...new Set(this.data.orders.filter(o=>o.status==='out_for_delivery'&&o.deliveryManId).map(o=>o.deliveryManId))].map(id=>({deliveryManId:id,orders:this.data.orders.filter(o=>o.status==='out_for_delivery'&&o.deliveryManId===id).length,since:(this.data.orders.find(o=>o.status==='out_for_delivery'&&o.deliveryManId===id)||{}).assignedDate||t}));
+        },
+        dsProducts(list) { return (list||[]).map(r=>({productId:r.productId,name:this.productName(r.productId),unit:(this.byId('products',r.productId)||{}).unit||'',qty:r.qty,stock:r.stock,short:r.short})).sort((a,b)=>a.name.localeCompare(b.name)); },
+        openStart(row) {
+          this.errors={}; this.formError=''; this.startRow=row; this.startPick={}; row.orders.forEach(o=>{ this.startPick[o.id]=true; }); this.modal='startDelivery';
+        },
+        /* Totals of the ticked orders only, against the stock in hand (recalculated when a tick changes). */
+        startCalc() {
+          const row=this.startRow; if(!row) return {products:[],orders:0,total:0,enough:true};
+          const need={}; let cnt=0, total=0;
+          row.orders.filter(o=>this.startPick[o.id]).forEach(o=>{ cnt++; total+=o.total; o.items.forEach(it=>{ need[it.productId]=Math.round(((need[it.productId]||0)+it.qty)*1000)/1000; }); });
+          const stockOf=(id)=>{ const r=row.products.find(x=>x.productId===id); return r?r.stock:0; };
+          const products=Object.keys(need).map(id=>({productId:id,qty:need[id],stock:stockOf(id),short:Math.max(0,Math.round((need[id]-stockOf(id))*1000)/1000)}));
+          return {products:this.dsProducts(products),orders:cnt,total,enough:!products.some(x=>x.short>0)};
+        },
+        confirmStart() {
+          this.guard(()=>{
+            const ids=this.startRow.orders.filter(o=>this.startPick[o.id]).map(o=>o.id); if(!ids.length) { this.formError='err_required'; return; }
+            Store.startDelivery({deliveryManId:this.startRow.deliveryManId,orderIds:ids});
+            this.refresh(); this.closeModal(); this.loadDispatch(); this.toast('ok_started');
+          });
+        },
+        unassignOrder(o) { this.guard(()=>{ Store.unassignDelivery(o.id); this.refresh(); this.toast('ok_unassigned'); }); },
+        printStartSheet(row) {
+          const e=(x)=>this.esc(x), bn=this.lang==='bn', L=(en,b)=>bn?b:en;
+          const prods=this.dsProducts(row.products);
+          const body='<h2 style="margin:0 0 4px">'+e(L('Loading sheet','মাল তোলার তালিকা'))+'</h2><p style="margin:0 0 10px">'+e(this.driverName(row.deliveryManId))+' · '+e(this.date(this.ds.date))+' · '+e(this.n(row.orderCount))+' '+e(L('orders','অর্ডার'))+'</p>'
+            +'<table class="tbl"><thead><tr><th>'+e(L('Product','পণ্য'))+'</th><th class="r">'+e(L('Quantity','পরিমাণ'))+'</th></tr></thead><tbody>'+prods.map(r=>'<tr><td>'+e(r.name)+'</td><td class="r">'+e(this.n(r.qty))+' '+e(r.unit)+'</td></tr>').join('')+'</tbody></table>'
+            +'<h3 style="margin-top:14px">'+e(L('Shops','দোকান'))+'</h3><table class="tbl"><tbody>'+row.orders.map(o=>'<tr><td>'+e(o.number)+'</td><td>'+e(this.shopName(o.customerId))+'</td><td class="r">'+e(this.taka(o.total))+'</td></tr>').join('')+'</tbody></table>';
+          this.openPrint(L('Loading sheet','মাল তোলার তালিকা'), body, '@page{size:A4;margin:10mm}');
+        },
+        goSettleFor(id) { this.pendingNav={settle:Object.assign({},this.settle,{driverId:id,allDates:true,entries:{},adj:[],editId:''})}; this.go('settlement'); },
+        /* Delivery plan: how much of each product is out for delivery in a date range, in total and per delivery man. */
+        openPlan() {
+          this.errors={}; this.formError=''; const t=Store.localDate(); this.planForm={from:t,to:t,driverId:'all'}; this.loadPlan(); this.modal='plan';
+        },
+        loadPlan() { try { const f=this.planForm; this.plan=Store.deliveryPlan({from:f.from,to:f.to,deliveryManId:f.driverId==='all'?'':f.driverId}); this.formError=''; } catch(e) { this.plan=null; this.formError='e_validation'; } },
+        planRange() { return { from:this.planForm.from, to:this.planForm.to, set:(a,b)=>{ this.planForm.from=a; this.planForm.to=b||a; this.loadPlan(); }, lang:this.lang, placeholder:this.t('date_range'), today:this.t('today'), clear:this.t('clear') }; },
+        setPlanDay(k) { const d=this.dispatchDay(k); this.planForm.from=d; this.planForm.to=d; this.loadPlan(); },
+        s2PlanDriver() { return this.s2Field(this.planForm,'driverId',[{id:'all',text:this.bl('All delivery men','সব ডেলিভারি ম্যান')}].concat(this.data.users.filter(x=>x.role==='delivery').map(u=>({id:u.id,text:this.pname(u)}))),{label:this.t('select_driver'),placeholder:this.t('select_driver'),search:false,onSet:()=>this.loadPlan()}); },
+        planProducts(list) { return (list||[]).map(r=>({productId:r.productId,name:this.productName(r.productId),unit:(this.byId('products',r.productId)||{}).unit||'',qty:r.qty})).sort((a,b)=>a.name.localeCompare(b.name)); },
+        planDayLabel() { const f=this.planForm; return f.from===f.to?this.date(f.from):this.date(f.from)+' – '+this.date(f.to); },
+        printPlan() {
+          const p=this.plan; if(!p||!p.orders){ this.toast('no_data','error'); return; }
+          const e=(x)=>this.esc(x), bn=this.lang==='bn', L=(en,b)=>bn?b:en;
+          const tbl=(rows)=>'<table class="tbl"><thead><tr><th>'+e(L('Product','পণ্য'))+'</th><th class="r">'+e(L('Quantity','পরিমাণ'))+'</th></tr></thead><tbody>'+this.planProducts(rows).map(r=>'<tr><td>'+e(r.name)+'</td><td class="r">'+e(this.n(r.qty))+' '+e(r.unit)+'</td></tr>').join('')+'</tbody></table>';
+          let body='<h2 style="margin:0 0 4px">'+e(L('Delivery plan','ডেলিভারি পরিকল্পনা'))+'</h2><p style="margin:0 0 12px">'+e(this.planDayLabel())+' · '+e(this.n(p.orders))+' '+e(L('orders','অর্ডার'))+'</p>';
+          body+='<h3>'+e(L('Total to deliver','মোট ডেলিভারি'))+'</h3>'+tbl(p.products);
+          p.drivers.forEach(m=>{ body+='<h3 style="margin-top:16px">'+e(this.driverName(m.deliveryManId))+' · '+e(this.n(m.orders))+' '+e(L('orders','অর্ডার'))+'</h3>'+tbl(m.products); });
+          this.openPrint(L('Delivery plan','ডেলিভারি পরিকল্পনা'),body,'@page{size:A4;margin:10mm}.tbl{width:100%;border-collapse:collapse}.tbl th,.tbl td{border:1px solid #444;padding:5px 8px;text-align:left}.tbl .r{text-align:right}');
+        },        openReconcile(o) { this.reconcileOrder=o; this.reconcileForm={lines:o.items.map(x=>({delivered:x.qty,goodReturn:0,wastage:0})),paid:0,method:'cash'}; this.modal='reconcile'; },
         /* live figures for the reconcile dialog: sold = delivered - return - wastage; bill scales discount/VAT in proportion */
         reconcileCalc() {
           const o=this.reconcileOrder; if(!o) return {rows:[],sold:0,soldValue:0,net:0,paid:0,balance:0,customerDue:0,over:false};
@@ -1580,7 +1696,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         },
         dashboardOrders() {
           const rows = this.sortedOrders();
-          if (this.user && this.user.role === 'operator') return rows.filter((o) => ['pending', 'out_for_delivery'].includes(o.status));
+          if (this.user && this.user.role === 'operator') return rows.filter((o) => ['pending', 'assigned', 'out_for_delivery'].includes(o.status));
           if (this.user && this.user.role === 'delivery') return rows.filter((o) => o.status === 'out_for_delivery');
           return rows.slice(0, 5);
         },
@@ -1590,7 +1706,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         orderDue(o) { return Math.max(0, (Number(o.netBill ?? o.total) || 0) - (Number(o.paid) || 0)); },
         statusTiles() {
           const rows = this.sortedOrders().filter((o) => this.inRange(o.date));
-          return ['all', 'pending', 'out_for_delivery', 'delivered', 'cancelled'].map((k) => {
+          return ['all', 'pending', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'].map((k) => {
             const list = k === 'all' ? rows : rows.filter((o) => o.status === k);
             return { k, count: list.length, amount: list.filter((o) => o.status !== 'cancelled' || k === 'cancelled').reduce((n, o) => n + this.orderBill(o), 0) };
           });
@@ -1957,7 +2073,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1p
         weekTotal() { return this.weekSeries().reduce((s, r) => s + r.value, 0); },
         statusMix() {
           const total = this.data.orders.length || 1;
-          return ['pending', 'out_for_delivery', 'delivered', 'cancelled'].map((s) => {
+          return ['pending', 'assigned', 'out_for_delivery', 'delivered', 'cancelled'].map((s) => {
             const count = this.data.orders.filter((o) => o.status === s).length;
             return { id: s, count, pct: Math.round((count / total) * 100), w: (count / total) * 100 };
           });

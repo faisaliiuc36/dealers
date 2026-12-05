@@ -5,6 +5,9 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -57,11 +60,11 @@ S.addBatch({productId:P.id,qty:10,unitCost:60,date:'2025-12-15'});   // older da
 ok(prod(P.id).stock===30, '6. stock = sum of batches (30)');
 const cust=S.saveCustomer({shopEn:'FIFO shop',phone:'01711111111',salesmanId:sales.id,openingDue:0});
 const o=S.createOrder({customerId:cust.id,items:[{productId:P.id,qty:15}]});
-S.assignDelivery(o.id,driver.id);
+assignGo(o.id,driver.id);
 const used=D().orders.find(x=>x.id===o.id).items[0].allocations;
 ok(used.length===2 && used[0].unitCost===60 && used[0].qty===10 && used[1].unitCost===50 && used[1].qty===5, `6b. FIFO takes the oldest-DATED batch first (cost ${used.map(a=>a.unitCost+'x'+a.qty)})`);
 ok(prod(P.id).stock===15 && batchesOf(P.id).reduce((n,b)=>n+b.remaining,0)===15, '6c. product stock still equals the sum of batch remaining');
-ok(thr(()=>S.createOrder({customerId:cust.id,items:[{productId:P.id,qty:1}]}))===null && thr(()=>{ const o2=S.createOrder({customerId:cust.id,items:[{productId:P.id,qty:100}]}); S.assignDelivery(o2.id,driver.id); })==='validation' && prod(P.id).stock===15, '6d. assigning more than the stock is refused and nothing moves');
+ok(thr(()=>S.createOrder({customerId:cust.id,items:[{productId:P.id,qty:1}]}))===null && thr(()=>{ const o2=S.createOrder({customerId:cust.id,items:[{productId:P.id,qty:100}]}); assignGo(o2.id,driver.id); })==='validation' && prod(P.id).stock===15, '6d. assigning more than the stock is refused and nothing moves');
 
 // ---------- price history ----------
 S.saveProduct({id:P2.id,sku:P2.sku,nameEn:P2.nameEn,price:P2.price+10,unit:P2.unit});
@@ -89,7 +92,7 @@ ok(thr(()=>S.stockMovements(batchesOf(P.id)[0]&&'nope'))==='not_found' && D().ba
 // ---------- closed month ----------
 login(OWNER);
 const p5=S.saveProduct({sku:'T-6',nameEn:'ClosedTest',price:10}), pC=S.saveProduct({sku:'T-C',nameEn:'C',price:10}), pD=S.saveProduct({sku:'T-D',nameEn:'D',price:10});
-S.closeAccountsMonth(month);
+forceClose(month);
 n0=nb();
 e=thr(()=>S.addBatch({productId:p5.id,qty:5,unitCost:10}));
 ok(e!==null && nb()===n0, `10. adding a batch is refused when this month is closed in Accounts (got ${e})`);

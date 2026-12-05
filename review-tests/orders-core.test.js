@@ -4,6 +4,7 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 
@@ -29,15 +30,15 @@ ok(a.number!==b.number, `order numbers unique on same millisecond (${a.number} /
 
 // 3. assign twice / assign delivered
 const stock0=S.tenantData().products.find(x=>x.id===P.id).stock;
-S.assignDelivery(o.id,driver.id);
+assignGo(o.id,driver.id);
 const stock1=S.tenantData().products.find(x=>x.id===P.id).stock;
 ok(stock1===stock0-3, `assign deducts stock once (${stock0} -> ${stock1})`);
-ok(thr(()=>S.assignDelivery(o.id,driver.id))==='validation', 'assign again while out-for-delivery refused');
+ok(thr(()=>assignGo(o.id,driver.id))==='validation', 'assign again while out-for-delivery refused');
 S.logout(); S.login('01800000004','123456');
 S.reconcileDelivery(o.id,{lines:[{delivered:3,goodReturn:0,wastage:0}],paid:0,method:'cash'});
 S.logout(); S.login('01800000001','123456');
 const stock2=S.tenantData().products.find(x=>x.id===P.id).stock;
-const err=thr(()=>S.assignDelivery(o.id,driver.id));
+const err=thr(()=>assignGo(o.id,driver.id));
 const after=S.tenantData(); const od=after.orders.find(x=>x.id===o.id);
 ok(err!==null, `assigning an already DELIVERED order is refused (got: ${err})`);
 ok(od.status==='delivered', `delivered order stays delivered (status ${od.status})`);

@@ -4,6 +4,7 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -18,7 +19,7 @@ const shopId=S.tenantData().customers[0].id;
 const T=()=>S.tenantData(); const stock=(id)=>T().products.find(x=>x.id===id).stock; const due=()=>T().customers.find(x=>x.id===shopId).due;
 const o1=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:10}],discount:0,vat:5});
 const o2=S.createOrder({customerId:shopId,items:[{productId:P2.id,qty:5}],discount:0,vat:0});
-S.assignDelivery(o1.id,driver.id); S.assignDelivery(o2.id,driver.id);
+assignGo(o1.id,driver.id); assignGo(o2.id,driver.id);
 ok(stock(P.id)===90 && stock(P2.id)===95,'assign takes stock');
 const today=S.localDate();
 let st=S.settleDelivery({deliveryManId:driver.id,date:today,orders:[
@@ -41,10 +42,10 @@ login('01800000002'); ok(thr(()=>S.updateSettlement(st.id,{orders:[],adjustments
 login('01800000001');
 
 // future-dated / closed-month settlement
-const o3=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:1}]}); S.assignDelivery(o3.id,driver.id);
+const o3=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:1}]}); assignGo(o3.id,driver.id);
 const fut=S.settleDelivery ? thr(()=>S.settleDelivery({deliveryManId:driver.id,date:S.localDate(3),orders:[{orderId:o3.id,lines:[{delivered:1}],paid:0}]})) : 'n/a';
 ok(fut==='date_future', `settlement dated in the future is refused (got ${fut})`);
-const o4=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:1}]}); S.assignDelivery(o4.id,driver.id);
+const o4=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:1}]}); assignGo(o4.id,driver.id);
 S.settleDelivery({deliveryManId:driver.id,date:today,orders:[{orderId:o4.id,lines:[{delivered:1}],paid:0}]});
 
 // Return / Damage after delivery, then edit the settlement

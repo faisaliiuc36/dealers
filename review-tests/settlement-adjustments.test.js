@@ -4,6 +4,7 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -19,7 +20,7 @@ const [A,B]=S.tenantData().customers; const T=()=>S.tenantData();
 const stock=(id)=>T().products.find(x=>x.id===id).stock; const due=(id)=>T().customers.find(x=>x.id===id).due;
 const month=S.localDate().slice(0,7), today=S.localDate();
 const gaps=()=>S.journalReconcile(month);
-const o1=S.createOrder({customerId:A.id,items:[{productId:P.id,qty:4}],vat:5}); S.assignDelivery(o1.id,driver.id);
+const o1=S.createOrder({customerId:A.id,items:[{productId:P.id,qty:4}],vat:5}); assignGo(o1.id,driver.id);
 // settlement with old-sale return (shop B, P2 x3) and old-sale wastage (shop B, P x1)
 let st=S.settleDelivery({deliveryManId:driver.id,date:today,orders:[{orderId:o1.id,lines:[{delivered:4}],paid:500,method:'cash'}],
   adjustments:[{customerId:B.id,productId:P2.id,kind:'return',qty:3,price:60},{customerId:B.id,productId:P.id,kind:'wastage',qty:1,price:420}]});
@@ -35,7 +36,7 @@ ok(T().batches.filter(b=>b.productId===P2.id&&/^RETURN/.test(b.batchNo)).length=
 g=gaps(); ok(g.journalBalanced && g.dueGaps.length===0,`ledger balanced, no gaps after edit (gaps ${g.dueGaps.length})`);
 ok(T().payments.filter(p=>p.settlementId===st.id).length===0,'edit to paid 0 removes the payment');
 // stock used by a later order -> edit refused, nothing changes
-const o2=S.createOrder({customerId:A.id,items:[{productId:P2.id,qty:101}]}); S.assignDelivery(o2.id,driver.id);   // uses the RETURN batch too
+const o2=S.createOrder({customerId:A.id,items:[{productId:P2.id,qty:101}]}); assignGo(o2.id,driver.id);   // uses the RETURN batch too
 const snap=JSON.stringify([stock(P2.id),due(A.id),due(B.id)]);
 const err=thr(()=>S.updateSettlement(st.id,{orders:[{orderId:o1.id,lines:[{delivered:4}],paid:0,method:'cash'}],adjustments:[]}));
 ok(err==='settlement_stock',`edit refused when returned stock was already used (got ${err})`);

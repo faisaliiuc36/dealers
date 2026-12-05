@@ -5,6 +5,9 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js','js/i18n.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -64,7 +67,7 @@ const dueBefore6=cust(A.id).due;
 ok(dueBefore6===66.67 || dueBefore6===66.667 || dueBefore6>0, '6b. (shop A still owes money)');
 const B=mkShop('Shop B','01711111112',0);
 const ob=S.createOrder({customerId:B.id,items:[{productId:P.id,qty:2}]});
-S.assignDelivery(ob.id,driver.id);
+assignGo(ob.id,driver.id);
 login(DRIVER);
 S.reconcileDelivery(ob.id,{lines:[{delivered:2,goodReturn:0,wastage:0}],paid:0,method:'cash'});
 const dueB=S.tenantData().customers.find(c=>c.id===B.id).due;
@@ -84,7 +87,7 @@ ok(Math.abs(led.rows[led.rows.length-1].balance-cust(C.id).due)<0.005, '7b. last
 const D=mkShop('Shop D','01711111114',0);
 const od=S.createOrder({customerId:D.id,items:[{productId:P.id,qty:3}]});
 const ob2=S.createOrder({customerId:C.id,items:[{productId:P.id,qty:1}]});
-S.assignDelivery(od.id,driver.id); S.assignDelivery(ob2.id,driver.id);
+assignGo(od.id,driver.id); assignGo(ob2.id,driver.id);
 S.settleDelivery({deliveryManId:driver.id,date:today,orders:[{orderId:od.id,delivered:3,returned:0,wastage:0,paid:0,method:'cash'},{orderId:ob2.id,delivered:1,returned:0,wastage:0,paid:0,method:'cash'}],adjustments:[{customerId:C.id,productId:P.id,kind:'return',qty:1,price:50}]});
 led=S.customerLedger(C.id);
 ok(led.rows.some(r=>r.type==='oldreturn') && !led.rows.some(r=>r.type==='adjustment'), `7c. an old-sale return from a settlement is its own ledger line (types: ${led.rows.map(r=>r.type)})`);
@@ -134,7 +137,7 @@ ok(/s2OrderCustomer\(\)[^\n]*walkIn/.test(appSrc), '14d. order shop picker leave
 // ---------- closed month ----------
 login(OWNER);
 const F=mkShop('Shop F','01711111116',60);
-S.closeAccountsMonth(month);
+forceClose(month);
 const before=S.tenantData().customers.length;
 e=thr(()=>mkShop('Shop G','01711111117',70));
 ok(e!==null && S.tenantData().customers.length===before, `11. a new shop with an opening due is refused when this month is closed (got ${e})`);

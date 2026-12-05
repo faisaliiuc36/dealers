@@ -1,0 +1,85 @@
+/* Orders page – simplified layout (loaded last).
+   One set of counts (status tabs), one quiet money line, flat rows, one main button + ⋯ menu.
+   The delivery-man cards keep their old look (.ox-card without .os). Uses theme tokens → dark mode works. */
+
+/* ---- toolbar: search | presets + date ---- */
+.os-bar{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.65rem;padding:.9rem 1.25rem;border-top:1px solid var(--dx-line,#e2e8ed)}
+.os-search{flex:1 1 16rem;min-width:0}
+.os-presets{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.os-date{width:12.5rem}
+.os-bar .input{min-height:40px;border-radius:10px}
+.os-seg{display:inline-flex;gap:2px;padding:3px;border-radius:11px;background:var(--dx-surface-2,#f0f4f7)}
+.os-seg button{border:0;background:transparent;min-height:34px;padding:0 .8rem;border-radius:8px;font-weight:700;font-size:.8rem;color:var(--dx-mute,#7b8b98);white-space:nowrap;cursor:pointer}
+.os-seg button:hover{color:var(--dx-ink,#1b2a35)}
+.os-seg button.on{background:var(--dx-surface,#fff);color:var(--dx-ink,#1b2a35);box-shadow:0 1px 3px rgba(16,24,40,.14)}
+.os-clear{display:inline-flex;align-items:center;gap:.35rem;border:0;background:none;font-weight:700;font-size:.8rem;color:var(--dx-mute,#7b8b98);cursor:pointer}
+.os-clear:hover{color:#e11d48}
+
+/* ---- status tabs (the only counts) ---- */
+.os-tabs{display:flex;gap:.25rem;padding:0 1.25rem;border-bottom:1px solid var(--dx-line,#e2e8ed);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.os-tabs::-webkit-scrollbar{display:none}
+.os-tab{position:relative;flex:none;display:inline-flex;align-items:center;gap:.45rem;padding:.7rem .75rem .8rem;border:0;background:none;font-weight:700;font-size:.86rem;color:var(--dx-mute,#7b8b98);white-space:nowrap;cursor:pointer}
+.os-tab i{font-style:normal;min-width:1.4rem;padding:.05rem .45rem;border-radius:999px;background:var(--dx-surface-2,#f0f4f7);font-size:.74rem;font-weight:800;text-align:center;color:var(--dx-mute,#7b8b98)}
+.os-tab:hover{color:var(--dx-ink,#1b2a35)}
+.os-tab.on{color:#14706b}
+.os-tab.on i{background:#148c83;color:#fff}
+.os-tab.on::after{content:"";position:absolute;left:.5rem;right:.5rem;bottom:-1px;height:2.5px;border-radius:2px;background:#148c83}
+html[data-theme="dark"] .os-tab.on{color:#7fe0d3}
+html[data-theme="dark"] .os-tab.on::after,html[data-theme="dark"] .os-tab.on i{background:#2fb3a5;color:#07201d}
+
+/* ---- money line ---- */
+.os-money{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem;padding:.7rem 1.25rem;background:var(--dx-surface-2,#f0f4f7);font-size:.82rem;color:var(--dx-mute,#7b8b98)}
+.os-money i{font-style:normal;font-weight:600}
+.os-money b{margin-left:.35rem;font-weight:800;color:var(--dx-ink,#1b2a35);font-variant-numeric:tabular-nums}
+.os-money .g b{color:#15803d}.os-money .r b{color:#e11d48}.os-money .o b{color:#b45309}
+html[data-theme="dark"] .os-money .g b{color:#98e1b3}html[data-theme="dark"] .os-money .r b{color:#f0a0b0}html[data-theme="dark"] .os-money .o b{color:#f3c27a}
+
+/* ---- list ---- */
+.ox-list{padding:0 0 1rem}
+.sx-wrap{margin-bottom:0}
+.sx-day{padding:.95rem 1.25rem .35rem;margin-top:0}
+.sx-day b{font-size:.74rem;letter-spacing:.05em;text-transform:uppercase;color:var(--dx-mute,#7b8b98)}
+.sx-day span{font-size:.8rem}
+.sx-wrap:first-of-type .sx-day{padding-top:.9rem}
+
+/* flat row instead of a bordered card (delivery cards are untouched) */
+.ox-card.os{border:0;border-left:0;border-top:1px solid var(--dx-line,#e2e8ed);border-radius:0;box-shadow:none;background:transparent}
+.ox-card.os:hover{background:var(--dx-surface-2,#f0f4f7);box-shadow:none}
+.sx-day + .ox-card.os{border-top:0}
+.os .ox-row{grid-template-columns:minmax(0,1.6fr) 6rem minmax(0,.9fr) 9.5rem;padding:.8rem 1.25rem;gap:.9rem}
+.os .ox-sl,.os .ox-av,.os .ox-no,.os .ox-stw,.os .ox-tot small,.os .sx-bar,.os .ox-sn>small:not(.os-meta){display:none}
+.os .ox-sn b{font-size:.95rem}
+.os .os-meta{display:block;font-size:.78rem;color:var(--dx-mute,#7b8b98);font-weight:600}
+.os .os-meta em{font-style:normal;color:#14706b;font-weight:700}
+html[data-theme="dark"] .os .os-meta em{color:#7fe0d3}
+.ox-card:not(.os) .os-st,.ox-card:not(.os) .os-meta{display:none}
+.os .ox-items-btn{background:none;padding:.35rem .5rem;margin-left:-.5rem;color:var(--dx-mute,#7b8b98)}
+.os .ox-items-btn:hover{background:var(--dx-surface-2,#f0f4f7);color:var(--dx-ink,#1b2a35)}
+.os .ox-items-btn.ox-open{background:none;color:#14706b}
+.os .ox-tot{align-items:flex-end}
+.os-st{--c:#94a3b8;display:inline-flex;align-items:center;gap:.4rem;margin-top:.15rem;font-size:.78rem;font-weight:700;color:var(--c)}
+.os-st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c)}
+.os-st em{font-style:normal;color:#e11d48;font-weight:700}
+.os-s-pending{--c:#d97706}.os-s-assigned{--c:#2563eb}.os-s-out_for_delivery{--c:#7c3aed}.os-s-delivered{--c:#16a34a}.os-s-cancelled{--c:#e11d48}
+.os.ox-s-cancelled .ox-row{opacity:1}
+.os.ox-s-cancelled .ox-sn,.os.ox-s-cancelled .ox-tot b{opacity:.55;text-decoration:line-through}
+.os .ox-actions{flex-wrap:nowrap;justify-content:flex-end}
+.os .sx-menu .os-danger{color:#e11d48}
+.os .ox-detail{padding:.4rem 1.25rem 1rem;border-radius:0}
+
+/* ---- mobile ---- */
+@media (max-width:860px){
+  .os-bar{padding:.7rem .8rem}
+  .os-date{width:100%}.os-presets{width:100%}.os-seg{flex:1}.os-seg button{flex:1;padding:0 .4rem}
+  .os-tabs{padding:0 .5rem}
+  .os-money{padding:.6rem .9rem;gap:.25rem 1rem}
+  .os .ox-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"shop tot" "items items" "act act";gap:.45rem .75rem;padding:.8rem .9rem}
+  .os .ox-shop{grid-area:shop}.os .ox-tot{grid-area:tot}.os .ox-items-btn{grid-area:items}.os .ox-actions{grid-area:act;justify-content:flex-start;border-top:0;padding-top:0}
+  .os .ox-actions .btn-primary,.os .ox-actions .btn-soft{flex:0 0 auto;min-height:40px;padding:0 1rem}
+  .sx-day{padding:.8rem .9rem .3rem}
+}
+@media print{.os-tabs,.os-bar,.os-money{display:none}}
+
+/* header buttons wrap on small screens instead of scrolling */
+.os-hbtns{justify-content:flex-start}
+@media (max-width:860px){.os-hbtns{width:100%}.os-hbtns .btn-soft,.os-hbtns .btn-primary{flex:0 0 auto}}

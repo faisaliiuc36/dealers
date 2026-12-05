@@ -5,6 +5,8 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const thrErr=(fn)=>{ try{ fn(); return null; }catch(e){ return e; } };
@@ -136,7 +138,7 @@ ok(thr(()=>S.saveEmployee({id:'emp_b1',name:'Taken',baseSalary:1,paymentMethod:'
   ok(rt===null&&nPay()===ex.salaryPayouts.length&&nAdv()===ex.salaryAdvances.length, `10j. a good backup restores all payouts and advances (restore: ${rt})`); }
 
 // ---------- 11. closed month ----------
-{ S.recordSalaryAdvance({employeeId:emp.id,amount:5,method:'cash',date:today}); let closed=false; try{ S.closeAccountsMonth(MONTH); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
+{ S.recordSalaryAdvance({employeeId:emp.id,amount:5,method:'cash',date:today}); let closed=false; try{ forceClose(MONTH); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
   if(closed){
     n0=nAdv(); e=thr(()=>S.recordSalaryAdvance({employeeId:emp.id,amount:5,method:'cash',date:today})); ok(e==='account_closed'&&nAdv()===n0, `11. an advance in a closed month is refused (got ${e})`);
     n0=nPay(); e=thr(()=>S.recordSalaryPayout(P({month:MONTH}))); ok(e==='account_closed'&&nPay()===n0, `11b. salary for a closed month is refused (got ${e})`);

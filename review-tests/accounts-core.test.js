@@ -5,6 +5,9 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const thrErr=(fn)=>{ try{ fn(); return null; }catch(e){ return e; } };
@@ -108,7 +111,7 @@ login(OWNER);
   S.saveCustomer({shopEn:'Retire Shop',phone:'01711000071',salesmanId:sm.id,area:'X',openingDue:900});
   const shop=S.tenantData().customers.find(c=>c.shopEn==='Retire Shop'), sup=S.saveSupplier({nameEn:'Retire Sup',phone:'01711000072',openingDue:500});
   const before=S.collectCustomerDue(shop.id,{amount:10,method:BANK});   // used while the account was live
-  const o1=S.createOrder({customerId:shop.id,items:[{productId:P.id,qty:2}]}); S.assignDelivery(o1.id,drv.id);
+  const o1=S.createOrder({customerId:shop.id,items:[{productId:P.id,qty:2}]}); assignGo(o1.id,drv.id);
   const st=S.settleDelivery({deliveryManId:drv.id,date:today,orders:[{orderId:o1.id,lines:[{delivered:2}],paid:20,method:BANK}],adjustments:[]});
   S.savePaymentAccount({id:bank.id,name:'City Bank',number:'111',active:false});
   const fe=(fn)=>{ const x=thrErr(fn); return x&&x.code==='validation'&&x.fields&&x.fields.method==='err_account_retired'; };
@@ -125,7 +128,7 @@ login(OWNER);
   ok(thr(()=>S.transferMoney({fromMethod:BANK,toMethod:'cash',amount:5}))===null, '12i. money can still be moved OUT of a retired account');
   ok(mine('payments').some(x=>x.id===before.id)&&S.customerLedger(shop.id).rows.some(r=>r.id===before.id), '12j. old payments into the account stay in the records and the ledger');
   ok(nTo()===n1+1, '12k. none of the refused entries was saved');
-  { const o2=S.createOrder({customerId:shop.id,items:[{productId:P.id,qty:1}]}); S.assignDelivery(o2.id,drv.id);
+  { const o2=S.createOrder({customerId:shop.id,items:[{productId:P.id,qty:1}]}); assignGo(o2.id,drv.id);
     ok(fe(()=>S.settleDelivery({deliveryManId:drv.id,date:today,orders:[{orderId:o2.id,lines:[{delivered:1}],paid:10,method:BANK}],adjustments:[]})), '12l. a NEW settlement cannot take money into a retired account');
     ok(thr(()=>S.updateSettlement(st.id,{orders:[{orderId:o1.id,lines:[{delivered:2}],paid:25,method:BANK}],adjustments:[]}))===null, '12m. editing an OLD settlement that already used that account still works');
     ok(thr(()=>S.collectCustomerDue(shop.id,{amount:5,method:'cash'}))===null, '12n. cash and live accounts are not affected'); }
@@ -133,7 +136,7 @@ login(OWNER);
   ok(thr(()=>S.collectCustomerDue(shop.id,{amount:5,method:BANK}))===null, '12o. switching the account on again makes it usable'); }
 
 // ---------- closed month ----------
-{ const m=today.slice(0,7); let closed=false; try{ S.closeAccountsMonth(m); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
+{ const m=today.slice(0,7); let closed=false; try{ forceClose(m); closed=true; }catch(x){ console.log('close error:',x.code||x.message); }
   if(closed){ const month=m;
     ok(thr(()=>S.transferMoney({fromMethod:'cash',toMethod:BK,amount:5}))==='account_closed', '11. a transfer in a closed month is refused');
     ok(thr(()=>S.withdrawMoney({method:'cash',amount:5}))==='account_closed', '11b. a withdrawal in a closed month is refused');

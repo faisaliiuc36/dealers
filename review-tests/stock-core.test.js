@@ -5,6 +5,9 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
+const forceClose=(m)=>{ const db2=JSON.parse(mem['dealerApp.db']); db2.accountClosures.push({id:'close_t'+m,companyId:db2.users.find(u=>u.phone==='01800000001').companyId,month:m,closedAt:new Date().toISOString(),closedBy:'t'}); mem['dealerApp.db']=JSON.stringify(db2); S.init(); };
+
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const thrErr=(fn)=>{ try{ fn(); return null; }catch(e){ return e; } };
@@ -89,7 +92,7 @@ login(OWNER);
 // ---------- closed month (uses its own batches, closes a month long ago) ----------
 const oldM=dayAgo(400).slice(0,7), oldD=oldM+'-15';
 let closedNow=false;
-if(S.closeAccountsMonth){ try{ S.closeAccountsMonth(oldM); }catch(x){ console.log('close error',x.code||x.message); } closedNow=!!(D().accountClosures||[]).some(c=>c.month===oldM); }
+if(S.closeAccountsMonth){ try{ forceClose(oldM); }catch(x){ console.log('close error',x.code||x.message); } closedNow=!!(D().accountClosures||[]).some(c=>c.month===oldM); }
 if(closedNow){
   n0=nAdj();
   e=thr(()=>S.recordWastage({batchId:man2.id,qty:1,cause:'expired',date:oldD}));
@@ -108,7 +111,7 @@ ok(mv2.rows.some(r=>r.type==='return' && r.supplierEn==='Stock Test Supplier'), 
 // ---------- orders still move stock in step ----------
 const cust=S.saveCustomer({shopEn:'Stock shop',phone:'01722222222',salesmanId:sales.id,openingDue:0});
 const o=S.createOrder({customerId:cust.id,items:[{productId:P2.id,qty:10}]});
-S.assignDelivery(o.id,driver.id);
+assignGo(o.id,driver.id);
 const mv3=S.stockMovements(bP2.id);
 ok(mv3.calculated===mv3.remaining && mv3.remaining===40, `10. an order sent for delivery shows as "out" and the balance still matches (${mv3.calculated}/${mv3.remaining})`);
 

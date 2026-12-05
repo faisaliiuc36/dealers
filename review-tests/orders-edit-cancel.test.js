@@ -4,6 +4,7 @@ const win={localStorage:ls,sessionStorage:ls,addEventListener(){},removeEventLis
 const ctx=vm.createContext(Object.assign(win,{console,Date,Math,JSON,Number,String,Array,Object,Set,Map,Error,RegExp,Intl,parseFloat,parseInt,isFinite,isNaN,setTimeout,crypto:require('crypto').webcrypto}));
 for (const f of ['js/journal.js','js/store.js']) vm.runInContext(fs.readFileSync(f,'utf8'),ctx,{filename:f});
 const S=win.DealerAppStore; S.init();
+const assignGo=(id,dm,opts)=>{ const r=S.assignDelivery(id,dm,opts); S.startDelivery({deliveryManId:dm,orderIds:[id]}); return r; }; // plan, then confirm on the Delivery start page
 let pass=0, fail=0; const ok=(c,m)=>{ console.log((c?'PASS':'FAIL')+' - '+m); c?pass++:fail++; };
 const thr=(fn)=>{ try{ fn(); return null; }catch(e){ return e.code||e.message||String(e); } };
 const login=(p)=>{ S.logout(); S.login(p,'123456'); };
@@ -47,13 +48,13 @@ ok(e2.editCount===2 && e2.items.length===1,'owner can edit a pending order too')
 const o2=S.createOrder({customerId:shopId,items:[{productId:P.id,qty:1}]});
 const c=S.cancelOrder(o2.id,'Shop changed mind');
 ok(c.status==='cancelled' && c.cancelReason==='Shop changed mind' && c.cancelledBy,'owner cancels pending order with reason');
-ok(thr(()=>S.assignDelivery(o2.id,driver.id))==='validation','cancelled order cannot be dispatched');
+ok(thr(()=>assignGo(o2.id,driver.id))==='validation','cancelled order cannot be dispatched');
 ok(thr(()=>S.editOrder(o2.id,{customerId:shopId,items:[{productId:P.id,qty:1}]}))==='order_locked','cancelled order cannot be edited');
 ok(thr(()=>S.cancelOrder(o2.id,''))==='order_locked','cannot cancel twice');
 ok(stockOf(P.id)===100,'cancel does not move stock');
 
 // --- locked once assigned
-S.assignDelivery(o.id,driver.id);
+assignGo(o.id,driver.id);
 login('01800000003');
 ok(thr(()=>S.editOrder(o.id,{customerId:shopId,date:o.date,items:[{productId:P.id,qty:9}]}))==='order_locked','salesman cannot edit once assigned for delivery');
 login('01800000001');
